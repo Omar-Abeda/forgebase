@@ -2,6 +2,12 @@
 Microsoft Visual Studio Solution File, Format Version 12.00
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Forgebase.API", "Forgebase.API\Forgebase.API.csproj", "{06E763B3-10AB-4B27-A5C5-0A05AB564627}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Forgebase.Application", "Forgebase.Application\Forgebase.Application.csproj", "{89B4493C-92AD-4F8C-8672-D6AC0114D13D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Forgebase.Domain", "Forgebase.Domain\Forgebase.Domain.csproj", "{C434CC4C-C1C7-42E6-ACD3-F253DB4674A2}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Forgebase.Infrastructure", "Forgebase.Infrastructure\Forgebase.Infrastructure.csproj", "{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -12,5 +18,17 @@ Global
 		{06E763B3-10AB-4B27-A5C5-0A05AB564627}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{06E763B3-10AB-4B27-A5C5-0A05AB564627}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{06E763B3-10AB-4B27-A5C5-0A05AB564627}.Release|Any CPU.Build.0 = Release|Any CPU
+		{89B4493C-92AD-4F8C-8672-D6AC0114D13D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{89B4493C-92AD-4F8C-8672-D6AC0114D13D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{89B4493C-92AD-4F8C-8672-D6AC0114D13D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{89B4493C-92AD-4F8C-8672-D6AC0114D13D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C434CC4C-C1C7-42E6-ACD3-F253DB4674A2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C434CC4C-C1C7-42E6-ACD3-F253DB4674A2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C434CC4C-C1C7-42E6-ACD3-F253DB4674A2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C434CC4C-C1C7-42E6-ACD3-F253DB4674A2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

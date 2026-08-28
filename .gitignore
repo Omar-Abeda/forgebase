@@ -1,14 +1,93 @@
+# -----------------------------
+# .NET build output
+# -----------------------------
 bin/
 obj/
-/packages/
+artifacts/
+
+# NuGet packages
+packages/
+*.nupkg
+*.snupkg
+
+# -----------------------------
+# Rider / JetBrains IDE
+# -----------------------------
+.idea/
 riderModule.iml
 /_ReSharper.Caches/
+_ReSharper*/
+*.DotSettings.user
 
-# Rider / JetBrains IDE
-.idea/
-
-# Visual Studio (in case anyone uses it)
+# -----------------------------
+# Visual Studio
+# -----------------------------
 .vs/
-
-# User-specific
 *.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# -----------------------------
+# OS-generated files
+# -----------------------------
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# -----------------------------
+# Logs
+# -----------------------------
+*.log
+logs/
+
+# -----------------------------
+# Local environment / secrets
+# -----------------------------
+.env
+.env.*
+!.env.example
+
+# If you store local passwords / connection strings here
+appsettings.Development.json
+appsettings.Local.json
+appsettings.*.Local.json
+
+# -----------------------------
+# Test / coverage output
+# -----------------------------
+TestResults/
+coverage/
+coverage.*
+*.coverage
+*.coveragexml
+
+# -----------------------------
+# Temporary files
+# -----------------------------
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+*~
+
+# -----------------------------
+# Publish output
+# -----------------------------
+publish/
+
+# -----------------------------
+# Database / local data files
+# -----------------------------
+*.db
+*.db-shm
+*.db-wal
+
+# -----------------------------
+# Certificates / private keys
+# -----------------------------
+*.pfx
+*.p12
+*.key
+*.pem
