@@ -52,6 +52,7 @@ logs/
 appsettings.Development.json
 appsettings.Local.json
 appsettings.*.Local.json
+appsettings.json
 
 # -----------------------------
 # Test / coverage output
