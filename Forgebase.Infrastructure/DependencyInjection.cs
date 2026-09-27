@@ -1,3 +1,4 @@
+using Forgebase.Application.Common.Interfaces;
 using Forgebase.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -11,6 +12,9 @@ public static class DependencyInjection
     {
         services.AddDbContext<ForgebaseDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("DefaultConnection")));
+        
+        //EF
+        services.AddScoped<IUnitOfWork, EfUnitOfWork>();
         
         return services;
     }
