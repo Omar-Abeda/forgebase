@@ -8,6 +8,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Forgebase.Domain", "Forgeba
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Forgebase.Infrastructure", "Forgebase.Infrastructure\Forgebase.Infrastructure.csproj", "{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Forgebase.Test", "Forgebase.Test\Forgebase.Test.csproj", "{E4A5D28B-28B6-47D4-B6C5-7F85D6031BCE}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -30,5 +32,9 @@ Global
 		{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{EC1D0E80-F9F6-495F-9BD9-8E6E31E984B9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E4A5D28B-28B6-47D4-B6C5-7F85D6031BCE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E4A5D28B-28B6-47D4-B6C5-7F85D6031BCE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E4A5D28B-28B6-47D4-B6C5-7F85D6031BCE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E4A5D28B-28B6-47D4-B6C5-7F85D6031BCE}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
