@@ -6,6 +6,7 @@ namespace Forgebase.Infrastructure.Persistence;
 public class ForgebaseDbContext : DbContext
 {
     public DbSet<User> Users { get; set; } = null!;
+    public DbSet<Invitation> Invitations { get; set; } = null!;
 
 
     public ForgebaseDbContext(DbContextOptions<ForgebaseDbContext> options) : base(options)
@@ -15,6 +16,18 @@ public class ForgebaseDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        builder.Entity<Invitation>(entity =>
+        {
+            entity.ToTable("invitation");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExpiresAt).IsRequired();
+            entity.Property(e => e.IsUsed).HasDefaultValue(false);
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         builder.Entity<User>(entity =>
             {
                 entity.ToTable("user");
@@ -34,7 +47,6 @@ public class ForgebaseDbContext : DbContext
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Name).IsRequired();
                 entity.Property(e => e.Description).IsRequired(false);
-                entity.Property(e => e.Slug).IsRequired();
                 entity.HasMany(org => org.Users)
                     .WithOne(user => user.Organization)
                     .HasForeignKey(user => user.OrganizationId)

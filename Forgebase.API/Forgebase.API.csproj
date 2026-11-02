@@ -15,6 +15,10 @@
     </ItemGroup>
 
     <ItemGroup>
+      <Content Update="appsettings.Smtp.Local.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    </ItemGroup>
+
+    <ItemGroup>
       <ProjectReference Include="..\Forgebase.Application\Forgebase.Application.csproj" />
       <ProjectReference Include="..\Forgebase.Infrastructure\Forgebase.Infrastructure.csproj" />
     </ItemGroup>

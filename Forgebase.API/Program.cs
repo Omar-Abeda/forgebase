@@ -1,6 +1,10 @@
 using Forgebase.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Configuration
+    .AddJsonFile("appsettings.Smtp.Local.json", optional: true, reloadOnChange: true)
+    .AddEnvironmentVariables()
+    .AddCommandLine(args);
 
 // --- Register services (the DI container) ---
 //builder.Services.AddApplication();                          // from Application layer
