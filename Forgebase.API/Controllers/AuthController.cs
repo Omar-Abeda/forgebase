@@ -71,6 +71,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
+    [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Register([FromBody] RegisterUserDto request)
@@ -87,6 +88,7 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("complete-registration")]
+    [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> CompleteRegistration([FromBody] RegisterOrganizationDto request)
@@ -108,19 +110,19 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Refresh(
          [FromBody] RefreshTokenDto request)
     {
-         var result = await _authService.RefreshAsync(
-             request);
+        var result = await _authService.RefreshAsync(
+            request);
 
-          Response.Headers["Cache-Control"] = "no-store";
+        Response.Headers["Cache-Control"] = "no-store";
 
-         if (result is null)
-          {
-             return Unauthorized(new
-             {
-                 Code = "InvalidRefreshToken",
-                 Message = "The session is invalid or expired."
-               });
-           }
+        if (result is null)
+        {
+            return Unauthorized(new
+            {
+                Code = "InvalidRefreshToken",
+                Message = "The session is invalid or expired."
+            });
+        }
 
         return Ok(result);
     }
