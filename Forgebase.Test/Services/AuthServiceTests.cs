@@ -160,6 +160,31 @@ public class AuthServiceTests
     }
 
     [Fact]
+    public async Task Login_WithoutOtpCommitsBeforeReturning()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddUser();
+
+        await fixture.Service.LoginAsync(LoginRequest());
+
+        Assert.Equal(new[] { "begin", "email", "commit" }, fixture.Events);
+        Assert.Single(fixture.Db.Otps);
+        Assert.Empty(fixture.Db.Sessions);
+    }
+
+    [Fact]
+    public async Task Login_OtpCommitFailureRollsBackAndDoesNotReturnSuccess()
+    {
+        using var fixture = new Fixture { FailCommit = true };
+        await fixture.AddUser();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.LoginAsync(LoginRequest()));
+
+        Assert.Equal(new[] { "begin", "email", "commit", "rollback" }, fixture.Events);
+        Assert.Empty(fixture.Db.Sessions);
+    }
+
+    [Fact]
     public async Task Login_ReusesActiveOtpWithoutSendingAgain()
     {
         using var fixture = new Fixture();
@@ -168,6 +193,7 @@ public class AuthServiceTests
         await fixture.Service.LoginAsync(LoginRequest());
         Assert.Single(fixture.Db.Otps);
         Assert.Single(fixture.Events, e => e == "email");
+        Assert.Equal(new[] { "begin", "email", "commit", "begin", "commit" }, fixture.Events);
         Assert.Empty(fixture.Db.Sessions);
     }
 

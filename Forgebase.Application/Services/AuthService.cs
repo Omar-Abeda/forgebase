@@ -197,11 +197,22 @@ public class AuthService : IAuthService
         {
             if (string.IsNullOrWhiteSpace(request.Otp))
             {
-                return await CreateAndSendOtpByEmail(user.Id, fixedEmail);
+                var response = await CreateAndSendOtpByEmail(user.Id, fixedEmail);
+                await _unitOfWork.CommitAsync();
+                return response;
             }
             else
             {
-                await VerifyOtp(user.Id, request.Otp);
+                var failure = await VerifyOtp(user.Id, request.Otp);
+
+                if (failure is not null)
+                {
+                    await _unitOfWork.CommitAsync();
+
+                    throw new BadRequestException(
+                        failure.Code,
+                        failure.Message);
+                }
             }
 
             var sessionId = Guid.NewGuid();
@@ -248,12 +259,12 @@ public class AuthService : IAuthService
     {
         var session = await _sessionRepository.GetByIdAsync(sId) ?? throw new BadRequestException(AuthenticationErrorCodes.SessionNotFound, "Session Not Found");
 
-        if(session.UserId != userId)
+        if (session.UserId != userId)
         {
-            throw new BadRequestException(AuthenticationErrorCodes.NotSessionOwner, "Not Session Owner"); 
+            throw new BadRequestException(AuthenticationErrorCodes.NotSessionOwner, "Not Session Owner");
         }
 
-        session.RevokedAtUtc =  DateTime.UtcNow;
+        session.RevokedAtUtc = DateTime.UtcNow;
 
         await _sessionRepository.UpdateAsync(session);
     }
@@ -362,36 +373,37 @@ public class AuthService : IAuthService
         return BuildOtpAlreadySentResponse(DateTime.UtcNow);
     }
 
-    public async Task VerifyOtp(Guid userId, string otpCode)
+    public async Task<OtpFailure?> VerifyOtp(Guid userId, string otpCode)
     {
-        var otp = await _otpRepository.GetByOtpAndUserAsync(userId, otpCode);
+        var otp = await _otpRepository.GetLatestUnusedByUserAsync(userId);
 
-        if (otp == null)
-        {
-            throw new BadRequestException(AuthenticationErrorCodes.InvalidOtp, "Invalid Otp");
-        }
+        if (otp is null)
+            return new(AuthenticationErrorCodes.InvalidOtp, "Invalid OTP");
 
-        if (otp.CreatedAt < DateTime.UtcNow.AddMinutes(-5))
-        {
-            throw new BadRequestException(AuthenticationErrorCodes.OtpExpired, "The Otp has expired");
-        }
+        if (otp.CreatedAt <= DateTime.UtcNow.AddMinutes(-5))
+            return new(AuthenticationErrorCodes.OtpExpired, "The OTP has expired");
+
+        if (otp.Attempts >= 3)
+            return new(AuthenticationErrorCodes.OtpLocked, "OTP locked");
 
         if (otp.OtpCode != otpCode)
         {
-            otp.Attempts = otp.Attempts + 1;
+            otp.Attempts++;
+
             if (otp.Attempts >= 3)
-            {
                 otp.IsUsed = true;
-                await _otpRepository.UpdateAsync(otp);
-                throw new BadRequestException(AuthenticationErrorCodes.OtpLocked, "Wrong Otp Sent, Locked");
-            }
 
             await _otpRepository.UpdateAsync(otp);
-            throw new BadRequestException(AuthenticationErrorCodes.InvalidOtp, "Wrong Otp Sent");
+
+            return otp.IsUsed
+                ? new(AuthenticationErrorCodes.OtpLocked, "Wrong OTP sent, locked")
+                : new(AuthenticationErrorCodes.InvalidOtp, "Wrong OTP sent");
         }
 
         otp.IsUsed = true;
         await _otpRepository.UpdateAsync(otp);
+
+        return null;
     }
 
 
