@@ -7,7 +7,7 @@ public class OtpRepository : Repository<Otp>, IOtpRepository
     private readonly ForgebaseDbContext _context;
 
 
-     public OtpRepository(ForgebaseDbContext dbContext) : base(dbContext)
+    public OtpRepository(ForgebaseDbContext dbContext) : base(dbContext)
     {
         _context = dbContext;
     }
@@ -21,13 +21,16 @@ public class OtpRepository : Repository<Otp>, IOtpRepository
                         !o.IsUsed)
             .OrderByDescending(o => o.CreatedAt)
             .FirstOrDefaultAsync();
-    
+
     }
 
-    public async Task<Otp?> GetByOtpAndUserAsync(Guid userId, string otpCode)
+
+    public async Task<Otp?> GetLatestUnusedByUserAsync(Guid userId)
     {
-        return await _context.Otps.FirstOrDefaultAsync(o => o.UserId == userId &&
-                                                            o.OtpCode == otpCode &&
-                                                            !o.IsUsed);
+        return await _context.Otps
+            .Where(o => o.UserId == userId && !o.IsUsed)
+            .OrderByDescending(o => o.CreatedAt)
+            .ThenByDescending(o => o.Id)
+            .FirstOrDefaultAsync();
     }
 }
