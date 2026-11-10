@@ -37,3 +37,31 @@ public class RegisterOrganizationDto
     [MaxLength(500)]
     public string? Description {get; set;}
 }
+
+
+public class LoginDto
+{
+    [EmailAddress]
+    [Required]
+    public required string Email {get; set;}
+
+
+    [MaxLength(20)]
+    [Required]
+    public required string Password {get; set;}
+
+    [MaxLength(6)]
+    public string? Otp {get; set;}
+}
+
+
+
+public sealed class RefreshTokenDto
+{
+    public string RefreshToken { get; set; } = "";
+}
+
+public sealed record TokenResponse(
+    string AccessToken,
+    DateTime AccessTokenExpiresAtUtc,
+    string RefreshToken);

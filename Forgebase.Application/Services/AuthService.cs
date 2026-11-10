@@ -1,6 +1,10 @@
+using System.Security.Cryptography;
+using System.Text;
 using Forgebase.Application.Common.Configuration;
 using Forgebase.Application.Common.Exceptions;
 using Forgebase.Application.Common.Interfaces;
+using Forgebase.Application.Common.Options;
+using Forgebase.Application.Common.Text;
 using Forgebase.Domain.Entities;
 
 public class AuthService : IAuthService
@@ -11,46 +15,60 @@ public class AuthService : IAuthService
     private readonly IEmailSender _emailSender;
     private readonly SiteOptions _siteOptions;
     private readonly IOrganizationRepository _organizationRepository;
+    private readonly IOtpRepository _otpRepository;
 
-   public AuthService(IUserRepository userRepository,
-     IUnitOfWork unitOfWork,
-     IInvitationRepository invitationRepository,
-     IEmailSender emailSender,
-     SiteOptions siteOptions,
-     IOrganizationRepository organizationRepository)
+    private readonly ISessionRepository _sessionRepository;
+    private readonly SessionOptions _sessionOptions;
+
+    private readonly ITokenService _tokenService;
+
+    public AuthService(IUserRepository userRepository,
+      IUnitOfWork unitOfWork,
+      IInvitationRepository invitationRepository,
+      IEmailSender emailSender,
+      SiteOptions siteOptions,
+      ITokenService tokenService,
+      IOtpRepository otpRepository,
+      IOrganizationRepository organizationRepository,
+      ISessionRepository sessionRepository,
+      SessionOptions sessionOptions)
     {
+        _sessionRepository = sessionRepository;
+        _sessionOptions = sessionOptions;
         _userRepository = userRepository;
         _unitOfWork = unitOfWork;
         _invitationRepository = invitationRepository;
         _emailSender = emailSender;
         _siteOptions = siteOptions;
         _organizationRepository = organizationRepository;
+        _otpRepository = otpRepository;
+        _tokenService = tokenService;
     }
 
     public async Task RegisterUserAsync(RegisterUserDto request)
     {
-        if(request.Password != request.ConfirmPassword)
+        if (request.Password != request.ConfirmPassword)
         {
-            throw new BadRequestException(RegistrationErrorCodes.PasswordMissmatch, "Password Missmatch");
+            throw new BadRequestException(AuthenticationErrorCodes.PasswordMissmatch, "Password Missmatch");
         }
 
         if (!PasswordValidator.IsValid(request.Password))
         {
-            throw new BadRequestException(RegistrationErrorCodes.WeakPassword, "Weak Password");
+            throw new BadRequestException(AuthenticationErrorCodes.WeakPassword, "Weak Password");
         }
 
-        request.Password = HashPassword(request.Password);
+        var passwordHash = HashPassword(request.Password);
 
         var emailCheck = await _userRepository.ExistByEmailAsync(request.Email);
 
         if (emailCheck)
         {
-            throw new BadRequestException(RegistrationErrorCodes.EmailAlreadyExist, "Email Already Exists");
+            throw new BadRequestException(AuthenticationErrorCodes.EmailAlreadyExist, "Email Already Exists");
         }
 
         var user = new User(
             email: request.Email,
-            passwordHash: request.Password,
+            passwordHash: passwordHash,
             isVerified: false,
             firstName: request.FirstName,
             lastName: request.LastName);
@@ -67,7 +85,7 @@ public class AuthService : IAuthService
 
             invitation = new Invitation(user.Id);
 
-            invitation =  await _invitationRepository.AddAsync(invitation);
+            invitation = await _invitationRepository.AddAsync(invitation);
 
 
             await _unitOfWork.CommitAsync();
@@ -96,29 +114,29 @@ public class AuthService : IAuthService
             System.Diagnostics.Trace.TraceWarning("Invitation email could not be sent for user {0}.", user.Id);
         }
 
-     
+
     }
 
     public async Task CompleteRegistrationAsync(RegisterOrganizationDto request)
     {
-        var invitation = await _invitationRepository.GetByIdAsync(request.InvitationId) 
-            ?? throw new BadRequestException(RegistrationErrorCodes.InvitationNotFound, "Invitation Not Found");
+        var invitation = await _invitationRepository.GetByIdAsync(request.InvitationId)
+            ?? throw new BadRequestException(AuthenticationErrorCodes.InvitationNotFound, "Invitation Not Found");
 
         if (invitation.IsUsed)
         {
-            throw new BadRequestException(RegistrationErrorCodes.InvitationUsed, "Invitation Used");
+            throw new BadRequestException(AuthenticationErrorCodes.InvitationUsed, "Invitation Used");
         }
 
         var now = DateTime.UtcNow;
 
-        if(now > invitation.ExpiresAt)
+        if (now > invitation.ExpiresAt)
         {
-            throw new BadRequestException(RegistrationErrorCodes.InvitationIsExpired, "Invitation Expired. Contact Admin");
+            throw new BadRequestException(AuthenticationErrorCodes.InvitationIsExpired, "Invitation Expired. Contact Admin");
 
         }
 
         var user = await _userRepository.GetByIdAsync(invitation.UserId)
-            ?? throw new BadRequestException(RegistrationErrorCodes.UserNotFound, "User Not Found");
+            ?? throw new BadRequestException(AuthenticationErrorCodes.UserNotFound, "User Not Found");
 
         user.VerifyAccount();
         user.UpdatedAt = DateTime.UtcNow;
@@ -144,7 +162,7 @@ public class AuthService : IAuthService
 
             organization = await _organizationRepository.AddAsync(organization);
 
-        
+
             await _unitOfWork.CommitAsync();
         }
         catch
@@ -152,12 +170,137 @@ public class AuthService : IAuthService
             await _unitOfWork.RollbackAsync();
             throw;
         }
+    }
 
 
+    public async Task<object> LoginAsync(LoginDto request)
+    {
+        var fixedEmail = StringHelper.TrimRequired(request.Email, true);
+        var user = await _userRepository.GetUserByEmailAsync(fixedEmail)
+         ?? throw new BadRequestException(AuthenticationErrorCodes.WrongCredintials, "Wrong Credintials");
+
+        if (!user.IsVerified)
+        {
+            throw new BadRequestException(AuthenticationErrorCodes.UserNotVerified, "User Not Verified");
+        }
+
+        var PasswordVerified = VerifyPassword(request.Password, user.PasswordHash);
+
+        if (!PasswordVerified)
+        {
+            throw new BadRequestException(AuthenticationErrorCodes.WrongCredintials, "Wrong Credintials");
+        }
+
+        await _unitOfWork.BeginTransactionAsync();
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(request.Otp))
+            {
+                return await CreateAndSendOtpByEmail(user.Id, fixedEmail);
+            }
+            else
+            {
+                await VerifyOtp(user.Id, request.Otp);
+            }
+
+            var sessionId = Guid.NewGuid();
+
+            var accessToken = _tokenService.CreateAccessToken(
+                user.Id,
+                sessionId);
+
+            var refreshToken = _tokenService.CreateRefreshToken();
+
+            var refreshTokenHash = _tokenService.HashRefreshToken(
+                refreshToken);
+
+            await _sessionRepository.AddAsync(new Session
+            {
+                Id = sessionId,
+                UserId = user.Id,
+                RefreshTokenHash = refreshTokenHash,
+                ExpiresAtUtc = DateTime.UtcNow.AddDays(_sessionOptions.LifetimeDays)
+            });
 
 
+            await _unitOfWork.CommitAsync();
 
 
+            return new
+            {
+                AccessToken = accessToken.Token,
+                AccessTokenExpiresAtUtc = accessToken.ExpiresAtUtc,
+                RefreshToken = refreshToken
+            };
+        }
+        catch
+        {
+            await _unitOfWork.RollbackAsync();
+            throw;
+
+        }
+
+
+    }
+
+    public async Task LogoutAsync(Guid userId, Guid sId)
+    {
+        var session = await _sessionRepository.GetByIdAsync(sId) ?? throw new BadRequestException(AuthenticationErrorCodes.SessionNotFound, "Session Not Found");
+
+        if(session.UserId != userId)
+        {
+            throw new BadRequestException(AuthenticationErrorCodes.NotSessionOwner, "Not Session Owner"); 
+        }
+
+        session.RevokedAtUtc =  DateTime.UtcNow;
+
+        await _sessionRepository.UpdateAsync(session);
+    }
+
+
+    public async Task<string> LogoutAllAsync(Guid userId)
+    {
+        var num = await _sessionRepository.RevokeActiveSessionsByUserIdAsync(userId);
+        return $"{num} Sessions have been Terminated";
+    }
+
+    public async Task<TokenResponse?> RefreshAsync(
+    RefreshTokenDto request)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+            return null;
+
+        var oldHash = _tokenService.HashRefreshToken(
+            request.RefreshToken);
+
+        var session = await _sessionRepository.GetByRefreshTokenHashAsync(
+            oldHash);
+
+        if (session is null)
+            return null;
+
+        var newRefreshToken = _tokenService.CreateRefreshToken();
+
+        var newHash = _tokenService.HashRefreshToken(newRefreshToken);
+
+        var accessToken = _tokenService.CreateAccessToken(
+            session.UserId,
+            session.Id);
+
+        var rotated = await _sessionRepository.TryRotateRefreshTokenAsync(
+            session.Id,
+            oldHash,
+            newHash,
+            DateTime.UtcNow);
+
+        if (!rotated)
+            return null;
+
+        return new TokenResponse(
+            accessToken.Token,
+            accessToken.ExpiresAtUtc,
+            newRefreshToken);
     }
 
 
@@ -168,4 +311,117 @@ public class AuthService : IAuthService
     private static string HashPassword(string password) => BCrypt.Net.BCrypt.HashPassword(password);
 
     private static bool VerifyPassword(string password, string hash) => BCrypt.Net.BCrypt.Verify(password, hash);
+
+
+
+
+
+
+    //Otp Logic=========================================================================================
+    internal static string GenerateCode(int length = 6)
+    {
+        const string digits = "0123456789";
+        var sb = new StringBuilder(length);
+
+        for (int i = 0; i < length; i++)
+        {
+            sb.Append(digits[RandomNumberGenerator.GetInt32(digits.Length)]);
+        }
+
+        return sb.ToString();
+    }
+
+    private async Task<object> CreateAndSendOtpByEmail(Guid userId, string email)
+    {
+
+        var otp = await _otpRepository.GetActiveOtpAsync(userId, DateTime.UtcNow);
+
+        if (otp == null)
+        {
+            var otpCode = GenerateCode();
+
+            var newOtp = new Otp
+            {
+                OtpCode = otpCode,
+                UserId = userId
+            };
+
+            newOtp = await _otpRepository.AddAsync(newOtp);
+
+            await _emailSender.SendAsync(
+            email,
+            "Your Forgebase verification code",
+            $"Your verification code is: {newOtp.OtpCode}\n\n" +
+            "This code expires in 5 minutes and can only be used once.\n\n" +
+            "If you didn't request this code, you can ignore this email.\n\n" +
+            "The Forgebase team");
+
+            return BuildOtpSentResponse(DateTime.UtcNow);
+        }
+
+        return BuildOtpAlreadySentResponse(DateTime.UtcNow);
+    }
+
+    public async Task VerifyOtp(Guid userId, string otpCode)
+    {
+        var otp = await _otpRepository.GetByOtpAndUserAsync(userId, otpCode);
+
+        if (otp == null)
+        {
+            throw new BadRequestException(AuthenticationErrorCodes.InvalidOtp, "Invalid Otp");
+        }
+
+        if (otp.CreatedAt < DateTime.UtcNow.AddMinutes(-5))
+        {
+            throw new BadRequestException(AuthenticationErrorCodes.OtpExpired, "The Otp has expired");
+        }
+
+        if (otp.OtpCode != otpCode)
+        {
+            otp.Attempts = otp.Attempts + 1;
+            if (otp.Attempts >= 3)
+            {
+                otp.IsUsed = true;
+                await _otpRepository.UpdateAsync(otp);
+                throw new BadRequestException(AuthenticationErrorCodes.OtpLocked, "Wrong Otp Sent, Locked");
+            }
+
+            await _otpRepository.UpdateAsync(otp);
+            throw new BadRequestException(AuthenticationErrorCodes.InvalidOtp, "Wrong Otp Sent");
+        }
+
+        otp.IsUsed = true;
+        await _otpRepository.UpdateAsync(otp);
+    }
+
+
+    private object BuildOtpSentResponse(DateTime createdAtUtc)
+    {
+        var expiresAtUtc = createdAtUtc.AddMinutes(5);
+        var expiresInMs = (long)Math.Max(0, (expiresAtUtc - DateTime.UtcNow).TotalMilliseconds);
+
+        return new
+        {
+            message = "Otp Sent",
+            expiresInMs
+        };
+    }
+
+    private object BuildOtpAlreadySentResponse(DateTime createdAtUtc)
+    {
+        var expiresAtUtc = createdAtUtc.AddMinutes(5);
+        var expiresInMs = (long)Math.Max(0, (expiresAtUtc - DateTime.UtcNow).TotalMilliseconds);
+
+        return new
+        {
+            message = "Otp Has Already Been Sent",
+            expiresInMs
+        };
+    }
+
+
+    //Sessions===========================================================================================
+
+
+
 }

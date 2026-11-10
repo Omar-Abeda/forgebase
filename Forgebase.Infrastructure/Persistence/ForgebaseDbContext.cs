@@ -5,8 +5,11 @@ namespace Forgebase.Infrastructure.Persistence;
 
 public class ForgebaseDbContext : DbContext
 {
+    public DbSet<Session> Sessions { get; set; } = null!;
     public DbSet<User> Users { get; set; } = null!;
     public DbSet<Invitation> Invitations { get; set; } = null!;
+    public DbSet<Organization> Organizations {get; set;} = null!;
+    public DbSet<Otp> Otps {get; set;} = null!;
 
 
     public ForgebaseDbContext(DbContextOptions<ForgebaseDbContext> options) : base(options)
@@ -16,6 +19,17 @@ public class ForgebaseDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        builder.Entity<Session>(entity =>
+        {
+            entity.ToTable("session");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.RefreshTokenHash).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.ExpiresAtUtc).IsRequired();
+            entity.HasIndex(e => e.RefreshTokenHash).IsUnique();
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
         builder.Entity<Invitation>(entity =>
         {
             entity.ToTable("invitation");
@@ -57,6 +71,30 @@ public class ForgebaseDbContext : DbContext
                     .OnDelete(DeleteBehavior.Restrict);
             }
         );
+
+
+        builder.Entity<Otp>(entity =>
+        {
+            entity.ToTable("otp");
+
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.OtpCode)
+                .IsRequired();
+
+            entity.Property(e => e.UserId)
+                .IsRequired();
+
+            entity.Property(e => e.IsUsed)
+                .IsRequired()
+                .HasDefaultValue(false);
+
+            entity.Property(e => e.Attempts)
+                .IsRequired()
+                .HasDefaultValue(0);
+
+            entity.HasIndex(e => e.UserId);
+        });
     }
 }
 

@@ -48,12 +48,20 @@ public static class DependencyInjection
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IUserRepository, UserRepository>();
 
-
-
-
         services.AddScoped<IInvitationRepository, InvitationRepository>();
         services.AddScoped<IOrganizationRepository, OrganizationRepository>();
 
+        services.AddScoped<ISessionRepository, SessionRepository>();
+        services.AddOptions<Forgebase.Application.Common.Options.SessionOptions>()
+            .Configure(options => options.LifetimeDays =
+                configuration["Session:LifetimeDays"] is { } days ? int.Parse(days) : 30)
+            .Validate(options => options.LifetimeDays > 0, "Session lifetime must be positive.")
+            .ValidateOnStart();
+
+        services.AddSingleton(provider => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Forgebase.Application.Common.Options.SessionOptions>>().Value);
+
+        //Otp
+        services.AddScoped<IOtpRepository, OtpRepository>();
         return services;
     }
 

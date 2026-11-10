@@ -21,6 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Forgebase.API\Forgebase.API.csproj" />
     <ProjectReference Include="..\Forgebase.Infrastructure\Forgebase.Infrastructure.csproj" />
   </ItemGroup>
 

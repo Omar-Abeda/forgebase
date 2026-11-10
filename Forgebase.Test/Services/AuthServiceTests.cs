@@ -1,0 +1,278 @@
+using System.Data;
+using System.IdentityModel.Tokens.Jwt;
+using System.Text.Json;
+using Forgebase.API.Controllers;
+using Forgebase.Application.Common.Configuration;
+using Forgebase.Application.Common.Exceptions;
+using Forgebase.Application.Common.Interfaces;
+using Forgebase.Application.Common.Options;
+using Forgebase.Domain.Entities;
+using Forgebase.Infrastructure;
+using Forgebase.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace Forgebase.Test.Services;
+
+public class AuthServiceTests
+{
+    private const string Password = "Strong-password1!";
+
+    [Fact]
+    public async Task RegistrationThroughLogin_PersistsUserOrganizationOtpAndSession()
+    {
+        using var fixture = new Fixture();
+        var controller = new AuthController(fixture.Service);
+        var request = RegisterRequest();
+        Assert.IsType<NoContentResult>(await controller.Register(request));
+        var user = await fixture.Db.Users.SingleAsync();
+        var invitation = await fixture.Db.Invitations.SingleAsync();
+        Assert.False(user.IsVerified);
+        Assert.True(BCrypt.Net.BCrypt.Verify(Password, user.PasswordHash));
+        Assert.Equal(Password, request.Password);
+        Assert.Equal(user.Id, invitation.UserId);
+        Assert.Contains(invitation.Id.ToString(), fixture.Body!);
+        Assert.DoesNotContain(Password, fixture.Body!);
+        Assert.Equal(new[] { "begin", "commit", "email" }, fixture.Events);
+
+        Assert.IsType<NoContentResult>(await controller.CompleteRegistration(CompleteRequest(invitation.Id)));
+        Assert.True(user.IsVerified);
+        Assert.True(invitation.IsUsed);
+        Assert.Equal(user.Id, (await fixture.Db.Organizations.SingleAsync()).OwnerId);
+
+        Assert.IsType<OkObjectResult>(await controller.Login(LoginRequest()));
+        Assert.Empty(fixture.Db.Sessions);
+        var otp = await fixture.Db.Otps.SingleAsync();
+        Assert.Matches("^[0-9]{6}$", otp.OtpCode);
+        var result = Assert.IsType<OkObjectResult>(await controller.Login(LoginRequest(otp.OtpCode)));
+        var json = JsonSerializer.SerializeToElement(result.Value);
+        var session = await fixture.Db.Sessions.SingleAsync();
+        var token = new JwtSecurityTokenHandler().ReadJwtToken(json.GetProperty("AccessToken").GetString());
+        Assert.Equal(session.Id.ToString(), token.Claims.Single(c => c.Type == "sid").Value);
+        Assert.Equal(user.Id.ToString(), token.Subject);
+        Assert.Equal(fixture.Tokens.HashRefreshToken(json.GetProperty("RefreshToken").GetString()!), session.RefreshTokenHash);
+        Assert.NotEqual(json.GetProperty("RefreshToken").GetString(), session.RefreshTokenHash);
+        Assert.InRange(session.ExpiresAtUtc - session.CreatedAt, TimeSpan.FromDays(29.99), TimeSpan.FromDays(30.01));
+        Assert.True(otp.IsUsed);
+        await AssertError(AuthenticationErrorCodes.InvalidOtp, () => fixture.Service.LoginAsync(LoginRequest(otp.OtpCode)));
+        Assert.Single(fixture.Db.Sessions);
+    }
+
+    [Theory]
+    [InlineData("Strong-password1!", "other", AuthenticationErrorCodes.PasswordMissmatch)]
+    [InlineData("weak", "weak", AuthenticationErrorCodes.WeakPassword)]
+    public async Task Register_RejectsInvalidPasswords(string password, string confirmation, string code)
+    {
+        using var fixture = new Fixture();
+        var request = RegisterRequest();
+        request.Password = password;
+        request.ConfirmPassword = confirmation;
+        await AssertError(code, () => fixture.Service.RegisterUserAsync(request));
+        Assert.Empty(fixture.Db.Users);
+        Assert.Empty(fixture.Events);
+    }
+
+    [Fact]
+    public async Task Register_RejectsDuplicateEmail()
+    {
+        using var fixture = new Fixture();
+        await fixture.Service.RegisterUserAsync(RegisterRequest());
+        await AssertError(AuthenticationErrorCodes.EmailAlreadyExist,
+            () => fixture.Service.RegisterUserAsync(RegisterRequest()));
+        Assert.Single(fixture.Db.Users);
+        Assert.Single(fixture.Db.Invitations);
+    }
+
+    [Fact]
+    public async Task Register_EmailFailureDoesNotRollback()
+    {
+        using var fixture = new Fixture { FailEmail = true };
+        await fixture.Service.RegisterUserAsync(RegisterRequest());
+        Assert.Single(fixture.Db.Users);
+        Assert.DoesNotContain("rollback", fixture.Events);
+    }
+
+    [Fact]
+    public async Task Register_CommitFailureRollsBackAndDoesNotEmail()
+    {
+        using var fixture = new Fixture { FailCommit = true };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.RegisterUserAsync(RegisterRequest()));
+        Assert.Equal(new[] { "begin", "commit", "rollback" }, fixture.Events);
+    }
+
+    [Theory]
+    [InlineData("missing", AuthenticationErrorCodes.InvitationNotFound)]
+    [InlineData("used", AuthenticationErrorCodes.InvitationUsed)]
+    [InlineData("expired", AuthenticationErrorCodes.InvitationIsExpired)]
+    [InlineData("user-missing", AuthenticationErrorCodes.UserNotFound)]
+    public async Task CompleteRegistration_RejectsInvalidInvitation(string state, string code)
+    {
+        using var fixture = new Fixture();
+        var invitation = new Invitation(Guid.NewGuid()) { IsUsed = state == "used" };
+        if (state == "expired")
+            typeof(Invitation).GetProperty(nameof(Invitation.ExpiresAt))!.SetValue(invitation, DateTime.UtcNow.AddDays(-1));
+        if (state != "missing")
+        {
+            fixture.Db.Invitations.Add(invitation);
+            await fixture.Db.SaveChangesAsync();
+        }
+        await AssertError(code, () => fixture.Service.CompleteRegistrationAsync(CompleteRequest(invitation.Id)));
+        Assert.Empty(fixture.Db.Organizations);
+        Assert.Empty(fixture.Events);
+    }
+
+    [Fact]
+    public async Task CompleteRegistration_CommitFailureRequestsRollback()
+    {
+        using var fixture = new Fixture();
+        await fixture.Service.RegisterUserAsync(RegisterRequest());
+        fixture.Events.Clear();
+        fixture.FailCommit = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.CompleteRegistrationAsync(
+            CompleteRequest(fixture.Db.Invitations.Single().Id)));
+        Assert.Equal(new[] { "begin", "commit", "rollback" }, fixture.Events);
+    }
+
+    [Theory]
+    [InlineData("missing", AuthenticationErrorCodes.WrongCredintials)]
+    [InlineData("unverified", AuthenticationErrorCodes.UserNotVerified)]
+    [InlineData("password", AuthenticationErrorCodes.WrongCredintials)]
+    [InlineData("otp", AuthenticationErrorCodes.InvalidOtp)]
+    [InlineData("expired", AuthenticationErrorCodes.OtpExpired)]
+    public async Task Login_RejectsInvalidCredentialsOrOtp(string state, string code)
+    {
+        using var fixture = new Fixture();
+        var user = await fixture.AddUser(state != "unverified");
+        var request = LoginRequest("123456");
+        if (state == "missing") request.Email = "missing@example.com";
+        if (state == "password") request.Password = "wrong";
+        if (state == "expired")
+        {
+            fixture.Db.Otps.Add(new Otp { UserId = user.Id, OtpCode = "123456", CreatedAt = DateTime.UtcNow.AddMinutes(-6) });
+            await fixture.Db.SaveChangesAsync();
+        }
+        await AssertError(code, () => fixture.Service.LoginAsync(request));
+        Assert.Empty(fixture.Db.Sessions);
+    }
+
+    [Fact]
+    public async Task Login_ReusesActiveOtpWithoutSendingAgain()
+    {
+        using var fixture = new Fixture();
+        await fixture.AddUser();
+        await fixture.Service.LoginAsync(LoginRequest());
+        await fixture.Service.LoginAsync(LoginRequest());
+        Assert.Single(fixture.Db.Otps);
+        Assert.Single(fixture.Events, e => e == "email");
+        Assert.Empty(fixture.Db.Sessions);
+    }
+
+    [Fact]
+    public async Task Login_SessionPersistenceFailureDoesNotReturnTokens()
+    {
+        using var fixture = new Fixture();
+        var user = await fixture.AddUser();
+        fixture.Db.Otps.Add(new Otp { UserId = user.Id, OtpCode = "123456" });
+        await fixture.Db.SaveChangesAsync();
+        fixture.Db.FailSessions = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.LoginAsync(LoginRequest("123456")));
+    }
+
+    [Fact]
+    public async Task Controllers_MapDomainErrorsToBadRequest()
+    {
+        using var fixture = new Fixture();
+        var controller = new AuthController(fixture.Service);
+        var request = RegisterRequest();
+        request.ConfirmPassword = "mismatch";
+        Assert.IsType<BadRequestObjectResult>(await controller.Register(request));
+        Assert.IsType<BadRequestObjectResult>(await controller.CompleteRegistration(CompleteRequest(Guid.NewGuid())));
+        var response = Assert.IsType<BadRequestObjectResult>(await controller.Login(LoginRequest()));
+        Assert.Equal(AuthenticationErrorCodes.WrongCredintials,
+            JsonSerializer.SerializeToElement(response.Value).GetProperty("Code").GetString());
+    }
+
+    [Fact]
+    public async Task DependencyInjection_ResolvesSessionRepositoryAndAuthService()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(new ConfigurationBuilder().Build());
+        services.AddSingleton<ITokenService>(CreateTokens());
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var scope = provider.CreateAsyncScope();
+        Assert.IsType<SessionRepository>(scope.ServiceProvider.GetRequiredService<ISessionRepository>());
+        Assert.IsType<AuthService>(scope.ServiceProvider.GetRequiredService<IAuthService>());
+    }
+
+    private static async Task AssertError(string code, Func<Task> action) =>
+        Assert.Equal(code, (await Assert.ThrowsAsync<BadRequestException>(action)).Code);
+
+    private static RegisterUserDto RegisterRequest() => new()
+    {
+        FirstName = "Test", LastName = "User", Email = "test@example.com",
+        Password = Password, ConfirmPassword = Password
+    };
+    private static RegisterOrganizationDto CompleteRequest(Guid id) =>
+        new() { InvitationId = id, OrganizationName = "Test organization", Description = "Description" };
+    private static LoginDto LoginRequest(string? otp = null) =>
+        new() { Email = "test@example.com", Password = Password, Otp = otp };
+    private static TokenService CreateTokens() => new(Options.Create(new JwtOptions
+    {
+        Issuer = "tests", Audience = "tests", SigningKeyBase64 = Convert.ToBase64String(new byte[32])
+    }));
+
+    private sealed class TestDb(DbContextOptions<ForgebaseDbContext> options) : ForgebaseDbContext(options)
+    {
+        public bool FailSessions { get; set; }
+        public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (FailSessions && ChangeTracker.Entries<Session>().Any(e => e.State == EntityState.Added))
+                throw new InvalidOperationException("Session persistence failed");
+            return base.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private sealed class Fixture : IUnitOfWork, IEmailSender, IDisposable
+    {
+        public TestDb Db { get; } = new(new DbContextOptionsBuilder<ForgebaseDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        public TokenService Tokens { get; } = CreateTokens();
+        public List<string> Events { get; } = [];
+        public string? Body { get; private set; }
+        public bool FailEmail { get; set; }
+        public bool FailCommit { get; set; }
+        public AuthService Service => new(new UserRepository(Db), this, new InvitationRepository(Db), this,
+            new SiteOptions(), Tokens, new OtpRepository(Db), new OrganizationRepository(Db),
+            new SessionRepository(Db), new SessionOptions());
+        public async Task<User> AddUser(bool verified = true)
+        {
+            var user = new User("test@example.com", BCrypt.Net.BCrypt.HashPassword(Password), verified, "Test", "User");
+            Db.Users.Add(user);
+            await Db.SaveChangesAsync();
+            return user;
+        }
+        public Task BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
+            CancellationToken cancellationToken = default) { Events.Add("begin"); return Task.CompletedTask; }
+        public Task CommitAsync(CancellationToken cancellationToken = default)
+        {
+            Events.Add("commit");
+            if (FailCommit) throw new InvalidOperationException("Commit failed");
+            return Task.CompletedTask;
+        }
+        public Task RollbackAsync(CancellationToken cancellationToken = default) { Events.Add("rollback"); return Task.CompletedTask; }
+        public void ClearTrackedChanges() => Db.ChangeTracker.Clear();
+        public bool HasChanges() => Db.ChangeTracker.HasChanges();
+        public Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken = default)
+        {
+            Events.Add("email"); Body = body;
+            if (FailEmail) throw new InvalidOperationException("Email failed");
+            return Task.CompletedTask;
+        }
+        public void Dispose() => Db.Dispose();
+    }
+}
