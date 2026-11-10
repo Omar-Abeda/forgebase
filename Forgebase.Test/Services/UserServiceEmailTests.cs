@@ -15,7 +15,7 @@ public class UserServiceEmailTests
         var dependencies = new Dependencies();
         var request = Request();
 
-        await Service(dependencies).CreateUserAsync(request);
+        await Service(dependencies).RegisterUserAsync(request);
 
         Assert.Equal(new[] { "begin", "user", "invitation", "commit", "email" }, dependencies.Events);
         Assert.Equal(request.Email, dependencies.Recipient);
@@ -27,10 +27,10 @@ public class UserServiceEmailTests
     public async Task CreateUser_UsesConfiguredSiteUrl_PreservingQueryAndFragment()
     {
         var dependencies = new Dependencies();
-        var service = new UserService(dependencies, dependencies, dependencies, dependencies,
-            new SiteOptions { Url = "https://example.com/accept?source=email#invite" });
+        var service = new AuthService(dependencies, dependencies, dependencies, dependencies,
+            new SiteOptions { Url = "https://example.com/accept?source=email#invite" }, null!, null!, null!, null!, new Forgebase.Application.Common.Options.SessionOptions());
 
-        await service.CreateUserAsync(Request());
+        await service.RegisterUserAsync(Request());
 
         Assert.Contains($"https://example.com/accept?source=email&invitationId={dependencies.Invitation!.Id:D}#invite",
             dependencies.Body!);
@@ -41,7 +41,7 @@ public class UserServiceEmailTests
     {
         var dependencies = new Dependencies { FailCommit = true };
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Service(dependencies).CreateUserAsync(Request()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Service(dependencies).RegisterUserAsync(Request()));
 
         Assert.DoesNotContain("email", dependencies.Events);
         Assert.Contains("rollback", dependencies.Events);
@@ -52,21 +52,20 @@ public class UserServiceEmailTests
     {
         var dependencies = new Dependencies { FailEmail = true };
 
-        var result = await Service(dependencies).CreateUserAsync(Request());
+        await Service(dependencies).RegisterUserAsync(Request());
 
-        Assert.Equal(Request().Email, result.Email);
 
         Assert.Contains("commit", dependencies.Events);
         Assert.DoesNotContain("rollback", dependencies.Events);
     }
 
-    private static UserService Service(Dependencies dependencies) =>
-        new(dependencies, dependencies, dependencies, dependencies, new SiteOptions());
+    private static AuthService Service(Dependencies dependencies) =>
+        new(dependencies, dependencies, dependencies, dependencies, new SiteOptions(), null!, null!, null!, null!, new Forgebase.Application.Common.Options.SessionOptions());
 
     private static RegisterUserDto Request() => new()
     {
         FirstName = "Test", LastName = "User", Email = "recipient@example.com",
-        Password = "secret-password", ConfirmPassword = "secret-password"
+        Password = "secret-password1!", ConfirmPassword = "secret-password1!"
     };
 
     private sealed class Dependencies : IUserRepository, IInvitationRepository, IUnitOfWork, IEmailSender
@@ -77,6 +76,8 @@ public class UserServiceEmailTests
         public string? Body { get; private set; }
         public bool FailCommit { get; init; }
         public bool FailEmail { get; init; }
+
+        public Task<User?> GetUserByEmailAsync(string email, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public Task<bool> ExistByEmailAsync(string email, Guid? excludedUserId = null,
             CancellationToken cancellationToken = default) => Task.FromResult(false);

@@ -1,4 +1,7 @@
 using Forgebase.Infrastructure;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration
@@ -17,17 +20,91 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter()));
 
+var jwtOptions = builder.Configuration
+.GetSection("Jwt")
+.Get<JwtOptions>()
+?? throw new InvalidOperationException(
+"JWT configuration is missing.");
+
+if (string.IsNullOrWhiteSpace(jwtOptions.Issuer) ||
+    string.IsNullOrWhiteSpace(jwtOptions.Audience) ||
+    string.IsNullOrWhiteSpace(jwtOptions.SigningKeyBase64))
+{
+    throw new InvalidOperationException(
+        "JWT issuer, audience, and signing key are required.");
+}
+
+var signingKeyBytes = Convert.FromBase64String(
+    jwtOptions.SigningKeyBase64);
+
+if (signingKeyBytes.Length < 32)
+{
+    throw new InvalidOperationException(
+        "JWT signing key must contain at least 32 bytes.");
+}
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = false;
+
+        options.EventsType = typeof(SessionJwtBearerEvents);
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtOptions.Issuer,
+
+            ValidateAudience = true,
+            ValidAudience = jwtOptions.Audience,
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(signingKeyBytes),
+
+            RequireSignedTokens = true,
+            ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
+
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
+            ClockSkew = TimeSpan.Zero,
+
+            NameClaimType = "sub"
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+
+
+builder.Services
+    .AddOptions<JwtOptions>()
+    .BindConfiguration("Jwt")
+    .Validate(
+        options => options.AccessTokenMinutes > 0,
+        "Access token lifetime must be positive.")
+    .ValidateOnStart();
+
+builder.Services.AddScoped<ITokenService, TokenService>();
+builder.Services.AddScoped<ISessionValidator, SessionValidator>();
+builder.Services.AddScoped<SessionJwtBearerEvents>();
+
 var app = builder.Build();
 
-// --- Configure the HTTP request pipeline (middleware) ---
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi(); // serves the spec at /openapi/v1.json
+    app.MapOpenApi().AllowAnonymous();
 }
 
 app.UseHttpsRedirection();
-//app.UseAuthentication();   // only if you've set up auth
-//app.UseAuthorization();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapControllers();
 
 app.Run();

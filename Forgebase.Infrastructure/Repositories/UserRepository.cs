@@ -20,4 +20,9 @@ public class UserRepository : Repository<User>, IUserRepository
         && (excludedUserId == null || u.Id != excludedUserId), cancellationToken);
         
     }
+
+    public async Task<User?> GetUserByEmailAsync(string email, CancellationToken cancellationToken = default)
+    {
+        return await _context.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email && !u.IsDeleted, cancellationToken);
+    }
 }

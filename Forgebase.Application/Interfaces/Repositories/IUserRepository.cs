@@ -5,5 +5,7 @@ public interface IUserRepository: IRepository<User>
 {
 
     Task<bool> ExistByEmailAsync(string email, Guid? excludedUserId = null, CancellationToken cancellationToken = default);
+
+    Task<User?> GetUserByEmailAsync(string email, CancellationToken cancellationToken = default);
     
 }
