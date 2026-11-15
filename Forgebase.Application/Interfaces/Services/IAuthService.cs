@@ -1,5 +1,9 @@
 public interface IAuthService
 {
+    Task<object> ForgetPasswordAsync(ForgetPasswordDto request);
+
+    Task ResetPasswordAsync(Guid userId, ResetPasswordDto request);
+
     Task<object> LoginAsync(LoginDto request);
 
     Task RegisterUserAsync(RegisterUserDto request);
