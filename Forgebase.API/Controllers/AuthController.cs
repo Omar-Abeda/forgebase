@@ -31,6 +31,37 @@ public class AuthController : ControllerBase
         }
     }
 
+    [AllowAnonymous]
+    [HttpPost("forget-password")]
+    public async Task<IActionResult> ForgetPassword([FromBody] ForgetPasswordDto request)
+    {
+        try
+        {
+            return Ok(await _authService.ForgetPasswordAsync(request));
+        }
+        catch (BadRequestException exception)
+        {
+            return BadRequest(new { exception.Code, exception.Message });
+        }
+    }
+
+    [Authorize]
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto request)
+    {
+        if (!Guid.TryParse(User.FindFirst("sub")?.Value, out var userId))
+            return Unauthorized();
+        try
+        {
+            await _authService.ResetPasswordAsync(userId, request);
+            return NoContent();
+        }
+        catch (BadRequestException exception)
+        {
+            return BadRequest(new { exception.Code, exception.Message });
+        }
+    }
+
     [Authorize]
     [HttpPost("logout")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

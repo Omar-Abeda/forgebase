@@ -235,6 +235,83 @@ public class AuthServiceTests
         Assert.IsType<AuthService>(scope.ServiceProvider.GetRequiredService<IAuthService>());
     }
 
+
+    [Fact]
+    public async Task ForgetPassword_EmailsRecoveryAndConsumesCodeWithoutAcceptingLoginOtp()
+    {
+        using var fixture = new Fixture();
+        var user = await fixture.AddUser();
+        await fixture.Service.LoginAsync(LoginRequest());
+        await fixture.Service.ForgetPasswordAsync(new() { Email = user.Email });
+        var recovery = await fixture.Db.Otps.SingleAsync(o => o.IsPasswordRecovery);
+        Assert.Contains($"recoveryId={recovery.Id:D}", fixture.Body!);
+        Assert.Contains(recovery.OtpCode, fixture.Body!);
+        await fixture.Service.ForgetPasswordAsync(new() { Email = user.Email });
+        Assert.Single(fixture.Db.Otps.Where(o => o.IsPasswordRecovery));
+        var request = new ForgetPasswordDto
+        {
+            Email = user.Email, RecoveryId = recovery.Id, Otp = recovery.OtpCode,
+            Password = "New-password123!", ConfirmPassword = "New-password123!"
+        };
+        var loginOtp = await fixture.Db.Otps.SingleAsync(o => !o.IsPasswordRecovery);
+        request.RecoveryId = loginOtp.Id;
+        request.Otp = loginOtp.OtpCode;
+        await AssertError(AuthenticationErrorCodes.InvalidOtp, () => fixture.Service.ForgetPasswordAsync(request));
+        request.RecoveryId = recovery.Id;
+        request.Otp = recovery.OtpCode;
+        await fixture.Service.ForgetPasswordAsync(request);
+        Assert.True(BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash));
+        Assert.True(recovery.IsUsed);
+        Assert.False(loginOtp.IsUsed);
+        await AssertError(AuthenticationErrorCodes.InvalidOtp, () => fixture.Service.ForgetPasswordAsync(request));
+    }
+
+    [Fact]
+    public async Task ForgetPassword_LocksAfterThreeFailures()
+    {
+        using var fixture = new Fixture();
+        var user = await fixture.AddUser();
+        await fixture.Service.ForgetPasswordAsync(new() { Email = user.Email });
+        var recovery = await fixture.Db.Otps.SingleAsync();
+        var request = new ForgetPasswordDto
+        {
+            Email = user.Email, RecoveryId = recovery.Id, Otp = "wrong!",
+            Password = Password, ConfirmPassword = Password
+        };
+        for (var attempt = 1; attempt <= 3; attempt++)
+            await AssertError(attempt == 3 ? AuthenticationErrorCodes.OtpLocked : AuthenticationErrorCodes.InvalidOtp,
+                () => fixture.Service.ForgetPasswordAsync(request));
+        Assert.Equal(3, recovery.Attempts);
+        Assert.True(recovery.IsUsed);
+    }
+
+    [Fact]
+    public async Task ResetPassword_ChangesHashAndRevokesSessionsWithoutInvitation()
+    {
+        using var fixture = new Fixture();
+        var user = await fixture.AddUser();
+        await fixture.Service.LoginAsync(LoginRequest());
+        await fixture.Service.LoginAsync(LoginRequest((await fixture.Db.Otps.SingleAsync()).OtpCode));
+        await fixture.Service.ResetPasswordAsync(user.Id, new()
+        {
+            Password = "New-password123!", ConfirmPassword = "New-password123!"
+        });
+        Assert.True(BCrypt.Net.BCrypt.Verify("New-password123!", user.PasswordHash));
+        Assert.NotNull((await fixture.Db.Sessions.SingleAsync()).RevokedAtUtc);
+        Assert.Empty(fixture.Db.Invitations);
+        var controller = new AuthController(fixture.Service)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext()
+            }
+        };
+        Assert.IsType<UnauthorizedResult>(await controller.ResetPassword(new()
+        {
+            Password = Password, ConfirmPassword = Password
+        }));
+    }
+
     private static async Task AssertError(string code, Func<Task> action) =>
         Assert.Equal(code, (await Assert.ThrowsAsync<BadRequestException>(action)).Code);
 
@@ -263,6 +340,21 @@ public class AuthServiceTests
         }
     }
 
+    // EF InMemory cannot execute the production repository's bulk update.
+    private sealed class TestSessionRepository(TestDb db) : SessionRepository(db), ISessionRepository
+    {
+        async Task<int> ISessionRepository.RevokeActiveSessionsByUserIdAsync(
+            Guid userId, CancellationToken cancellationToken)
+        {
+            var sessions = await db.Sessions.Where(s => s.UserId == userId &&
+                s.RevokedAtUtc == null && s.ExpiresAtUtc > DateTime.UtcNow).ToListAsync(cancellationToken);
+            foreach (var session in sessions)
+                session.RevokedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(cancellationToken);
+            return sessions.Count;
+        }
+    }
+
     private sealed class Fixture : IUnitOfWork, IEmailSender, IDisposable
     {
         public TestDb Db { get; } = new(new DbContextOptionsBuilder<ForgebaseDbContext>()
@@ -274,7 +366,7 @@ public class AuthServiceTests
         public bool FailCommit { get; set; }
         public AuthService Service => new(new UserRepository(Db), this, new InvitationRepository(Db), this,
             new SiteOptions(), Tokens, new OtpRepository(Db), new OrganizationRepository(Db),
-            new SessionRepository(Db), new SessionOptions());
+            new TestSessionRepository(Db), new SessionOptions());
         public async Task<User> AddUser(bool verified = true)
         {
             var user = new User("test@example.com", BCrypt.Net.BCrypt.HashPassword(Password), verified, "Test", "User");

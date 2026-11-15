@@ -68,3 +68,23 @@ public sealed record TokenResponse(
 
 
 public sealed record OtpFailure(string Code, string Message);
+public sealed class ForgetPasswordDto
+{
+    [Required, EmailAddress]
+    public required string Email { get; set; }
+    public Guid? RecoveryId { get; set; }
+    [StringLength(6, MinimumLength = 6)]
+    public string? Otp { get; set; }
+    [MaxLength(20)]
+    public string? Password { get; set; }
+    [MaxLength(20)]
+    public string? ConfirmPassword { get; set; }
+}
+
+public sealed class ResetPasswordDto
+{
+    [Required, MaxLength(20)]
+    public required string Password { get; set; }
+    [Required, MaxLength(20)]
+    public required string ConfirmPassword { get; set; }
+}

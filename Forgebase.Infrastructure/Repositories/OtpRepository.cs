@@ -13,10 +13,10 @@ public class OtpRepository : Repository<Otp>, IOtpRepository
     }
 
 
-    public async Task<Otp?> GetActiveOtpAsync(Guid userId, DateTime now)
+    public async Task<Otp?> GetActiveOtpAsync(Guid userId, DateTime now, bool isPasswordRecovery = false)
     {
         return await _context.Otps
-            .Where(o => o.UserId == userId &&
+            .Where(o => o.UserId == userId && o.IsPasswordRecovery == isPasswordRecovery &&
                         o.CreatedAt >= now.AddMinutes(-5) &&
                         !o.IsUsed)
             .OrderByDescending(o => o.CreatedAt)
@@ -28,7 +28,7 @@ public class OtpRepository : Repository<Otp>, IOtpRepository
     public async Task<Otp?> GetLatestUnusedByUserAsync(Guid userId)
     {
         return await _context.Otps
-            .Where(o => o.UserId == userId && !o.IsUsed)
+            .Where(o => o.UserId == userId && !o.IsPasswordRecovery && !o.IsUsed)
             .OrderByDescending(o => o.CreatedAt)
             .ThenByDescending(o => o.Id)
             .FirstOrDefaultAsync();

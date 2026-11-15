@@ -255,6 +255,110 @@ public class AuthService : IAuthService
 
     }
 
+    public async Task<object> ForgetPasswordAsync(ForgetPasswordDto request)
+    {
+        var email = StringHelper.TrimRequired(request.Email, true);
+        var user = await _userRepository.GetUserByEmailAsync(email);
+        var starting = request.RecoveryId is null && string.IsNullOrWhiteSpace(request.Otp)
+            && request.Password is null && request.ConfirmPassword is null;
+        var sentResponse = new { Message = "If the account is eligible, a recovery email has been sent." };
+
+        if (starting)
+        {
+            if (user is null || !user.IsVerified || user.IsDeleted)
+                return sentResponse;
+
+            await _unitOfWork.BeginTransactionAsync();
+            try
+            {
+                var existing = await _otpRepository.GetActiveOtpAsync(user.Id, DateTime.UtcNow, true);
+                if (existing is null)
+                {
+                    var otp = await _otpRepository.AddAsync(new Otp
+                    {
+                        UserId = user.Id, OtpCode = GenerateCode(), IsPasswordRecovery = true
+                    });
+                    var url = new UriBuilder(_siteOptions.Url);
+                    var query = url.Query.TrimStart('?');
+                    url.Query = (query.Length > 0 ? query + "&" : "") + $"recoveryId={otp.Id:D}";
+                    await _emailSender.SendAsync(user.Email, "Reset your Forgebase password",
+                        $"Open this link to recover your password:\n{url.Uri.AbsoluteUri}\n\n" +
+                        $"Your verification code is: {otp.OtpCode}\n\n" +
+                        "This link and code expire in 5 minutes and can only be used once.");
+                }
+                await _unitOfWork.CommitAsync();
+                return sentResponse;
+            }
+            catch
+            {
+                await _unitOfWork.RollbackAsync();
+                throw;
+            }
+        }
+
+        var recovery = request.RecoveryId.HasValue
+            ? await _otpRepository.GetByIdAsync(request.RecoveryId.Value) : null;
+        if (user is null || !user.IsVerified || user.IsDeleted || recovery is null ||
+            !recovery.IsPasswordRecovery || recovery.UserId != user.Id || recovery.IsUsed || recovery.IsDeleted)
+            throw new BadRequestException(AuthenticationErrorCodes.InvalidOtp, "Invalid recovery request");
+
+        ValidateNewPassword(request.Password, request.ConfirmPassword);
+        OtpFailure? failure;
+        await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            failure = await VerifyOtpRecord(recovery, request.Otp ?? "");
+            if (failure is null)
+                await UpdatePassword(user, request.Password!);
+            // Failed attempts must persist even though the request returns an error.
+            await _unitOfWork.CommitAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackAsync();
+            throw;
+        }
+        if (failure is not null)
+            throw new BadRequestException(failure.Code, failure.Message);
+        return new { Message = "Password reset successfully." };
+    }
+
+    public async Task ResetPasswordAsync(Guid userId, ResetPasswordDto request)
+    {
+        ValidateNewPassword(request.Password, request.ConfirmPassword);
+        var user = await _userRepository.GetByIdAsync(userId);
+        if (user is null || user.IsDeleted)
+            throw new BadRequestException(AuthenticationErrorCodes.UserNotFound, "User Not Found");
+
+        await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            await UpdatePassword(user, request.Password);
+            await _unitOfWork.CommitAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackAsync();
+            throw;
+        }
+    }
+
+    private static void ValidateNewPassword(string? password, string? confirmation)
+    {
+        if (password != confirmation)
+            throw new BadRequestException(AuthenticationErrorCodes.PasswordMissmatch, "Password Missmatch");
+        if (string.IsNullOrWhiteSpace(password) || password.Length > 20 || !PasswordValidator.IsValid(password))
+            throw new BadRequestException(AuthenticationErrorCodes.WeakPassword, "Weak Password");
+    }
+
+    private async Task UpdatePassword(User user, string password)
+    {
+        user.ChangePassword(HashPassword(password));
+        user.UpdatedAt = DateTime.UtcNow;
+        await _userRepository.UpdateAsync(user);
+        await _sessionRepository.RevokeActiveSessionsByUserIdAsync(user.Id);
+    }
+
     public async Task LogoutAsync(Guid userId, Guid sId)
     {
         var session = await _sessionRepository.GetByIdAsync(sId) ?? throw new BadRequestException(AuthenticationErrorCodes.SessionNotFound, "Session Not Found");
@@ -380,6 +484,11 @@ public class AuthService : IAuthService
         if (otp is null)
             return new(AuthenticationErrorCodes.InvalidOtp, "Invalid OTP");
 
+        return await VerifyOtpRecord(otp, otpCode);
+    }
+
+    private async Task<OtpFailure?> VerifyOtpRecord(Otp otp, string otpCode)
+    {
         if (otp.CreatedAt <= DateTime.UtcNow.AddMinutes(-5))
             return new(AuthenticationErrorCodes.OtpExpired, "The OTP has expired");
 
