@@ -16,11 +16,10 @@ public class AuthService : IAuthService
     private readonly SiteOptions _siteOptions;
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IOtpRepository _otpRepository;
-
     private readonly ISessionRepository _sessionRepository;
     private readonly SessionOptions _sessionOptions;
-
     private readonly ITokenService _tokenService;
+    private readonly IOrganizationMembershipRepository _organizationMembershipRepository;
 
     public AuthService(IUserRepository userRepository,
       IUnitOfWork unitOfWork,
@@ -31,6 +30,7 @@ public class AuthService : IAuthService
       IOtpRepository otpRepository,
       IOrganizationRepository organizationRepository,
       ISessionRepository sessionRepository,
+      IOrganizationMembershipRepository organizationMembershipRepository,
       SessionOptions sessionOptions)
     {
         _sessionRepository = sessionRepository;
@@ -43,6 +43,7 @@ public class AuthService : IAuthService
         _organizationRepository = organizationRepository;
         _otpRepository = otpRepository;
         _tokenService = tokenService;
+        _organizationMembershipRepository = organizationMembershipRepository;
     }
 
     public async Task RegisterUserAsync(RegisterUserDto request)
@@ -157,11 +158,18 @@ public class AuthService : IAuthService
             {
                 Name = request.OrganizationName,
                 Description = request.Description,
-                OwnerId = user.Id
             };
 
             organization = await _organizationRepository.AddAsync(organization);
 
+            var membership = new OrganizationMembership
+            {
+                OrganizationId = organization.Id,
+                OrgUserId = user.Id,
+                IsOwner = true,
+            };
+
+            await _organizationMembershipRepository.AddAsync(membership);
 
             await _unitOfWork.CommitAsync();
         }

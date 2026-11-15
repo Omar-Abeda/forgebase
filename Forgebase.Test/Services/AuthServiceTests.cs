@@ -42,7 +42,14 @@ public class AuthServiceTests
         Assert.IsType<NoContentResult>(await controller.CompleteRegistration(CompleteRequest(invitation.Id)));
         Assert.True(user.IsVerified);
         Assert.True(invitation.IsUsed);
-        Assert.Equal(user.Id, (await fixture.Db.Organizations.SingleAsync()).OwnerId);
+        var organization = await fixture.Db.Organizations.SingleAsync();
+        var membership = await fixture.Db.OrganizationMemberships.SingleAsync();
+        Assert.Equal(user.Id, membership.OrgUserId);
+        Assert.Equal(organization.Id, membership.OrganizationId);
+        Assert.True(membership.IsOwner);
+        Assert.Equal(OrganizationMembershipStatusEnum.Active, membership.Status);
+        Assert.Same(membership, Assert.Single(user.OrganizationMemberships));
+        Assert.Same(membership, Assert.Single(organization.OrganizationMemberships));
 
         Assert.IsType<OkObjectResult>(await controller.Login(LoginRequest()));
         Assert.Empty(fixture.Db.Sessions);
@@ -232,6 +239,7 @@ public class AuthServiceTests
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         await using var scope = provider.CreateAsyncScope();
         Assert.IsType<SessionRepository>(scope.ServiceProvider.GetRequiredService<ISessionRepository>());
+        Assert.IsType<OrganizationMembershipRepository>(scope.ServiceProvider.GetRequiredService<IOrganizationMembershipRepository>());
         Assert.IsType<AuthService>(scope.ServiceProvider.GetRequiredService<IAuthService>());
     }
 
@@ -312,6 +320,38 @@ public class AuthServiceTests
         }));
     }
 
+    [Fact]
+    public async Task Memberships_AllowMultipleUsersAndOrganizationsWithOwnershipPerMembership()
+    {
+        using var fixture = new Fixture();
+        var firstUser = await fixture.AddUser();
+        var secondUser = new User("second@example.com", firstUser.PasswordHash, true, "Second", "User");
+        var firstOrg = new Organization { Name = "First" };
+        var secondOrg = new Organization { Name = "Second" };
+        fixture.Db.AddRange(secondUser, firstOrg, secondOrg);
+        await fixture.Db.SaveChangesAsync();
+        var repository = new OrganizationMembershipRepository(fixture.Db);
+        await repository.AddAsync(new() { OrgUserId = firstUser.Id, OrganizationId = firstOrg.Id, IsOwner = true });
+        await repository.AddAsync(new() { OrgUserId = firstUser.Id, OrganizationId = secondOrg.Id });
+        await repository.AddAsync(new() { OrgUserId = secondUser.Id, OrganizationId = secondOrg.Id, IsOwner = true });
+        fixture.Db.ChangeTracker.Clear();
+
+        var user = await fixture.Db.Users.Include(u => u.OrganizationMemberships)
+            .ThenInclude(m => m.Organization).SingleAsync(u => u.Id == firstUser.Id);
+        Assert.Equal(2, user.OrganizationMemberships.Count);
+        Assert.Equal(firstOrg.Id, Assert.Single(user.OrganizationMemberships, m => m.IsOwner).OrganizationId);
+        var org = await fixture.Db.Organizations.Include(o => o.OrganizationMemberships)
+            .ThenInclude(m => m.OrgUser).SingleAsync(o => o.Id == secondOrg.Id);
+        Assert.Equal(2, org.OrganizationMemberships.Count);
+        Assert.Equal(secondUser.Id, Assert.Single(org.OrganizationMemberships, m => m.IsOwner).OrgUserId);
+
+        var entity = fixture.Db.Model.FindEntityType(typeof(OrganizationMembership))!;
+        Assert.Contains(entity.GetIndexes(), index => index.IsUnique &&
+            index.Properties.Select(p => p.Name).SequenceEqual(new[] { "OrganizationId", "OrgUserId" }));
+        Assert.Equal(2, entity.GetForeignKeys().Count());
+        Assert.All(entity.GetForeignKeys(), fk => Assert.Equal(DeleteBehavior.Restrict, fk.DeleteBehavior));
+    }
+
     private static async Task AssertError(string code, Func<Task> action) =>
         Assert.Equal(code, (await Assert.ThrowsAsync<BadRequestException>(action)).Code);
 
@@ -366,7 +406,7 @@ public class AuthServiceTests
         public bool FailCommit { get; set; }
         public AuthService Service => new(new UserRepository(Db), this, new InvitationRepository(Db), this,
             new SiteOptions(), Tokens, new OtpRepository(Db), new OrganizationRepository(Db),
-            new TestSessionRepository(Db), new SessionOptions());
+            new TestSessionRepository(Db), new OrganizationMembershipRepository(Db), new SessionOptions());
         public async Task<User> AddUser(bool verified = true)
         {
             var user = new User("test@example.com", BCrypt.Net.BCrypt.HashPassword(Password), verified, "Test", "User");

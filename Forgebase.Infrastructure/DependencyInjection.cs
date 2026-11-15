@@ -50,6 +50,7 @@ public static class DependencyInjection
 
         services.AddScoped<IInvitationRepository, InvitationRepository>();
         services.AddScoped<IOrganizationRepository, OrganizationRepository>();
+        services.AddScoped<IOrganizationMembershipRepository, OrganizationMembershipRepository>();
 
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddOptions<Forgebase.Application.Common.Options.SessionOptions>()

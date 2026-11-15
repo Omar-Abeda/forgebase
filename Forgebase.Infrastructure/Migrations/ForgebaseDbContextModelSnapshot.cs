@@ -80,16 +80,10 @@ namespace Forgebase.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<Guid>("OwnerId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("OwnerId")
-                        .IsUnique();
 
                     b.ToTable("organization", (string)null);
                 });
@@ -171,9 +165,6 @@ namespace Forgebase.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<Guid?>("OrganizationId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("text");
@@ -186,9 +177,50 @@ namespace Forgebase.Infrastructure.Migrations
                     b.HasIndex("Email")
                         .IsUnique();
 
-                    b.HasIndex("OrganizationId");
-
                     b.ToTable("user", (string)null);
+                });
+
+            modelBuilder.Entity("OrganizationMembership", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOwner")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OrgUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SuspendedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrgUserId");
+
+                    b.HasIndex("OrganizationId", "OrgUserId")
+                        .IsUnique();
+
+                    b.ToTable("organizationMembership", (string)null);
                 });
 
             modelBuilder.Entity("Otp", b =>
@@ -247,17 +279,6 @@ namespace Forgebase.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Forgebase.Domain.Entities.Organization", b =>
-                {
-                    b.HasOne("Forgebase.Domain.Entities.User", "Owner")
-                        .WithOne("OwnedOrganization")
-                        .HasForeignKey("Forgebase.Domain.Entities.Organization", "OwnerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Owner");
-                });
-
             modelBuilder.Entity("Forgebase.Domain.Entities.Session", b =>
                 {
                     b.HasOne("Forgebase.Domain.Entities.User", "User")
@@ -269,24 +290,33 @@ namespace Forgebase.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Forgebase.Domain.Entities.User", b =>
+            modelBuilder.Entity("OrganizationMembership", b =>
                 {
+                    b.HasOne("Forgebase.Domain.Entities.User", "OrgUser")
+                        .WithMany("OrganizationMemberships")
+                        .HasForeignKey("OrgUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Forgebase.Domain.Entities.Organization", "Organization")
-                        .WithMany("Users")
+                        .WithMany("OrganizationMemberships")
                         .HasForeignKey("OrganizationId")
-                        .OnDelete(DeleteBehavior.Restrict);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OrgUser");
 
                     b.Navigation("Organization");
                 });
 
             modelBuilder.Entity("Forgebase.Domain.Entities.Organization", b =>
                 {
-                    b.Navigation("Users");
+                    b.Navigation("OrganizationMemberships");
                 });
 
             modelBuilder.Entity("Forgebase.Domain.Entities.User", b =>
                 {
-                    b.Navigation("OwnedOrganization");
+                    b.Navigation("OrganizationMemberships");
                 });
 #pragma warning restore 612, 618
         }
