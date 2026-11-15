@@ -13,13 +13,8 @@ public class User: BaseEntity
     
     public  string LastName { get; set; }
     
-    public Guid? OrganizationId { get; private set; }
-
-    public Organization? Organization { get; set; }
-    
-    
-    public Organization? OwnedOrganization { get; set; }
-    
+    public ICollection<OrganizationMembership> OrganizationMemberships { get; set; }
+        = new List<OrganizationMembership>();
 
     public User(string email, string passwordHash, bool isVerified, string firstName, string lastName)
     {

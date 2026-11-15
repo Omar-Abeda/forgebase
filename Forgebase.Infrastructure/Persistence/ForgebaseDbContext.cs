@@ -9,6 +9,7 @@ public class ForgebaseDbContext : DbContext
     public DbSet<User> Users { get; set; } = null!;
     public DbSet<Invitation> Invitations { get; set; } = null!;
     public DbSet<Organization> Organizations {get; set;} = null!;
+    public DbSet<OrganizationMembership> OrganizationMemberships { get; set; } = null!;
     public DbSet<Otp> Otps {get; set;} = null!;
 
 
@@ -61,17 +62,24 @@ public class ForgebaseDbContext : DbContext
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Name).IsRequired();
                 entity.Property(e => e.Description).IsRequired(false);
-                entity.HasMany(org => org.Users)
-                    .WithOne(user => user.Organization)
-                    .HasForeignKey(user => user.OrganizationId)
-                    .OnDelete(DeleteBehavior.Restrict);
-                entity.HasOne(org => org.Owner)
-                    .WithOne(user => user.OwnedOrganization)
-                    .HasForeignKey<Organization>(org => org.OwnerId)
-                    .OnDelete(DeleteBehavior.Restrict);
             }
         );
 
+
+        builder.Entity<OrganizationMembership>(entity =>
+        {
+            entity.ToTable("organizationMembership");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.OrganizationId, e.OrgUserId }).IsUnique();
+            entity.HasOne(e => e.Organization)
+                .WithMany(org => org.OrganizationMemberships)
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.OrgUser)
+                .WithMany(user => user.OrganizationMemberships)
+                .HasForeignKey(e => e.OrgUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
 
         builder.Entity<Otp>(entity =>
         {

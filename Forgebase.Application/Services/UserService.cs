@@ -37,7 +37,6 @@ public class UserService: IUserService
             FirstName = user.FirstName,
             LastName = user.LastName,
             IsVerified = user.IsVerified,
-            OrganizationId = user.OrganizationId,
             CreatedAt = user.CreatedAt,
             UpdatedAt = user.UpdatedAt
         };
