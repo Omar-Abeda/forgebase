@@ -201,6 +201,22 @@ public class AuthService : IAuthService
         }
 
 
+        var organizations = await _organizationMembershipRepository.GetActiveOrganizationsByUserIdAsync(user.Id);
+        var organizationId = request.OrganizationId;
+        if (!organizationId.HasValue)
+        {
+            if (organizations.Count == 0)
+                throw new BadRequestException(AuthenticationErrorCodes.UserIsNotPartOfAnOrganization, "UserIsNotPartOfAnOrganization");
+            if (organizations.Count > 1)
+                return organizations;
+            organizationId = organizations[0].Id;
+        }
+        else if (!organizations.Any(organization => organization.Id == organizationId))
+        {
+            throw InvalidOrganizationSelection();
+        }
+
+
         if (string.IsNullOrWhiteSpace(request.Otp))
         {
             await _unitOfWork.BeginTransactionAsync();
@@ -232,21 +248,6 @@ public class AuthService : IAuthService
         }
         if (failure is not null)
             throw new BadRequestException(failure.Code, failure.Message);
-
-        var organizations = await _organizationMembershipRepository.GetActiveOrganizationsByUserIdAsync(user.Id);
-        var organizationId = request.OrganizationId;
-        if (!organizationId.HasValue)
-        {
-            if (organizations.Count == 0)
-                throw new BadRequestException(AuthenticationErrorCodes.UserIsNotPartOfAnOrganization, "UserIsNotPartOfAnOrganization");
-            if (organizations.Count > 1)
-                return organizations;
-            organizationId = organizations[0].Id;
-        }
-        else if (!organizations.Any(organization => organization.Id == organizationId))
-        {
-            throw InvalidOrganizationSelection();
-        }
 
         await _unitOfWork.BeginTransactionAsync();
 
