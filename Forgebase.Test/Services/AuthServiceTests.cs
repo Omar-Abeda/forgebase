@@ -209,6 +209,7 @@ public class AuthServiceTests
     {
         using var fixture = new Fixture();
         var user = await fixture.AddUser();
+        await fixture.AddOrganization(user);
         fixture.Db.Otps.Add(new Otp { UserId = user.Id, OtpCode = "123456" });
         await fixture.Db.SaveChangesAsync();
         fixture.Db.FailSessions = true;
@@ -298,6 +299,7 @@ public class AuthServiceTests
     {
         using var fixture = new Fixture();
         var user = await fixture.AddUser();
+        await fixture.AddOrganization(user);
         await fixture.Service.LoginAsync(LoginRequest());
         await fixture.Service.LoginAsync(LoginRequest((await fixture.Db.Otps.SingleAsync()).OtpCode));
         await fixture.Service.ResetPasswordAsync(user.Id, new()
@@ -413,6 +415,17 @@ public class AuthServiceTests
             Db.Users.Add(user);
             await Db.SaveChangesAsync();
             return user;
+        }
+        public async Task AddOrganization(User user)
+        {
+            var organization = new Organization { Name = "Test organization" };
+            Db.Organizations.Add(organization);
+            Db.OrganizationMemberships.Add(new OrganizationMembership
+            {
+                OrgUserId = user.Id, OrganizationId = organization.Id,
+                Status = OrganizationMembershipStatusEnum.Active, IsOwner = true
+            });
+            await Db.SaveChangesAsync();
         }
         public Task BeginTransactionAsync(IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
             CancellationToken cancellationToken = default) { Events.Add("begin"); return Task.CompletedTask; }

@@ -24,6 +24,7 @@ public class ForgebaseDbContext : DbContext
         {
             entity.ToTable("session");
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.OrganizationId).IsRequired(false);
             entity.Property(e => e.RefreshTokenHash).IsRequired().HasMaxLength(64);
             entity.Property(e => e.ExpiresAtUtc).IsRequired();
             entity.HasIndex(e => e.RefreshTokenHash).IsUnique();
