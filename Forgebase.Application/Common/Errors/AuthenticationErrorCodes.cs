@@ -14,5 +14,8 @@ public class AuthenticationErrorCodes //1000 to 1099
     public const string OtpLocked = "1011";
     public const string SessionNotFound = "1012";
     public const string NotSessionOwner = "1013";
+    public const string UserIsNotPartOfAnOrganization = "1014";
+    public const string OrganizationNotFound = "1015";
+    public const string MembershipNotFound = "1016";
     
 }

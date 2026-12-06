@@ -14,6 +14,13 @@ public interface IAuthService
 
     Task<string> LogoutAllAsync(Guid userId);
 
-     Task<TokenResponse?> RefreshAsync(
-    RefreshTokenDto request);
+    Task<TokenResponse?> RefreshAsync(
+   RefreshTokenDto request);
+
+
+    Task<MeDto> GetMeInfo(Guid userId, Guid SessionId);
+
+    Task<List<UserOrganizationDto>> GetSwitchOrganizationsAsync(Guid userId, Guid sessionId);
+
+    Task<MeDto> SwitchAccount(Guid userId, Guid sessionId, Guid organizationId);
 }

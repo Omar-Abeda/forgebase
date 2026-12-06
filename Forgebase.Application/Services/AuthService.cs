@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using Forgebase.Application.Common.Configuration;
@@ -199,29 +200,59 @@ public class AuthService : IAuthService
             throw new BadRequestException(AuthenticationErrorCodes.WrongCredintials, "Wrong Credintials");
         }
 
-        await _unitOfWork.BeginTransactionAsync();
 
-        try
+        if (string.IsNullOrWhiteSpace(request.Otp))
         {
-            if (string.IsNullOrWhiteSpace(request.Otp))
+            await _unitOfWork.BeginTransactionAsync();
+            try
             {
                 var response = await CreateAndSendOtpByEmail(user.Id, fixedEmail);
                 await _unitOfWork.CommitAsync();
                 return response;
             }
-            else
+            catch
             {
-                var failure = await VerifyOtp(user.Id, request.Otp);
-
-                if (failure is not null)
-                {
-                    await _unitOfWork.CommitAsync();
-
-                    throw new BadRequestException(
-                        failure.Code,
-                        failure.Message);
-                }
+                await _unitOfWork.RollbackAsync();
+                throw;
             }
+        }
+
+        OtpFailure? failure;
+        await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            failure = await VerifyOtp(user.Id, request.Otp);
+            // Persist failed attempts as well as successful consumption.
+            await _unitOfWork.CommitAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackAsync();
+            throw;
+        }
+        if (failure is not null)
+            throw new BadRequestException(failure.Code, failure.Message);
+
+        var organizations = await _organizationMembershipRepository.GetActiveOrganizationsByUserIdAsync(user.Id);
+        var organizationId = request.OrganizationId;
+        if (!organizationId.HasValue)
+        {
+            if (organizations.Count == 0)
+                throw new BadRequestException(AuthenticationErrorCodes.UserIsNotPartOfAnOrganization, "UserIsNotPartOfAnOrganization");
+            if (organizations.Count > 1)
+                return organizations;
+            organizationId = organizations[0].Id;
+        }
+        else if (!organizations.Any(organization => organization.Id == organizationId))
+        {
+            throw InvalidOrganizationSelection();
+        }
+
+        await _unitOfWork.BeginTransactionAsync();
+
+        try
+        {
+
 
             var sessionId = Guid.NewGuid();
 
@@ -237,6 +268,7 @@ public class AuthService : IAuthService
             await _sessionRepository.AddAsync(new Session
             {
                 Id = sessionId,
+                OrganizationId = organizationId,
                 UserId = user.Id,
                 RefreshTokenHash = refreshTokenHash,
                 ExpiresAtUtc = DateTime.UtcNow.AddDays(_sessionOptions.LifetimeDays)
@@ -259,7 +291,6 @@ public class AuthService : IAuthService
             throw;
 
         }
-
 
     }
 
@@ -284,7 +315,9 @@ public class AuthService : IAuthService
                 {
                     var otp = await _otpRepository.AddAsync(new Otp
                     {
-                        UserId = user.Id, OtpCode = GenerateCode(), IsPasswordRecovery = true
+                        UserId = user.Id,
+                        OtpCode = GenerateCode(),
+                        IsPasswordRecovery = true
                     });
                     var url = new UriBuilder(_siteOptions.Url);
                     var query = url.Query.TrimStart('?');
@@ -426,19 +459,87 @@ public class AuthService : IAuthService
             newRefreshToken);
     }
 
+    public async Task<MeDto> GetMeInfo(Guid userId, Guid sessionId)
+    {
+        var user = await _userRepository.GetByIdAsync(userId)
+         ?? throw new NotFoundException(AuthenticationErrorCodes.UserNotFound, "user not found");
+
+        var session = await _sessionRepository.GetByIdAsync(sessionId)
+         ?? throw new BadRequestException(AuthenticationErrorCodes.SessionNotFound, "Session Not Found");
+
+        if (session.UserId != userId)
+            throw new BadRequestException(AuthenticationErrorCodes.NotSessionOwner, "Not Session Owner");
+
+        var organizations = await _organizationMembershipRepository.GetActiveOrganizationsByUserIdAsync(userId);
+        var activeOrganization = organizations.SingleOrDefault(organization => organization.Id == session.OrganizationId);
+
+        var response = new MeDto
+        {
+            Id = user.Id,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email,
+            ActiveOrganization = activeOrganization
+        };
+
+        return response;
+    }
 
 
+    public async Task<List<UserOrganizationDto>> GetSwitchOrganizationsAsync(Guid userId, Guid sessionId)
+    {
+        var session = await _sessionRepository.GetByIdAsync(sessionId)
+            ?? throw new BadRequestException(AuthenticationErrorCodes.SessionNotFound, "Session Not Found");
+
+        if (session.UserId != userId)
+            throw new BadRequestException(AuthenticationErrorCodes.NotSessionOwner, "Not Session Owner");
+
+        var organizations = await _organizationMembershipRepository.GetActiveOrganizationsByUserIdAsync(userId);
+        return organizations.Where(organization => organization.Id != session.OrganizationId).ToList();
+    }
+
+    public async Task<MeDto> SwitchAccount(Guid userId, Guid sessionId, Guid organizationId)
+    {
+        var user = await _userRepository.GetByIdAsync(userId)
+       ?? throw new NotFoundException(AuthenticationErrorCodes.UserNotFound, "user not found");
+
+        var session = await _sessionRepository.GetByIdAsync(sessionId)
+         ?? throw new BadRequestException(AuthenticationErrorCodes.SessionNotFound, "Session Not Found");
+
+        if (session.UserId != userId)
+            throw new BadRequestException(AuthenticationErrorCodes.NotSessionOwner, "Not Session Owner");
+
+        var organizations = await _organizationMembershipRepository.GetActiveOrganizationsByUserIdAsync(userId);
+        var organization = organizations.SingleOrDefault(candidate => candidate.Id == organizationId)
+            ?? throw InvalidOrganizationSelection();
+
+        session.OrganizationId = organizationId;
+
+        await _sessionRepository.UpdateAsync(session);
+
+        var response = new MeDto
+        {
+            Id = user.Id,
+            FirstName = user.FirstName,
+            LastName = user.LastName,
+            Email = user.Email,
+            ActiveOrganization = organization
+        };
+
+        return response;
+    }
+
+
+
+
+    private static BadRequestException InvalidOrganizationSelection() =>
+        new(AuthenticationErrorCodes.MembershipNotFound, "Organization is not available.");
 
     //Helpers=========================================================================================
 
     private static string HashPassword(string password) => BCrypt.Net.BCrypt.HashPassword(password);
 
     private static bool VerifyPassword(string password, string hash) => BCrypt.Net.BCrypt.Verify(password, hash);
-
-
-
-
-
 
     //Otp Logic=========================================================================================
     internal static string GenerateCode(int length = 6)
@@ -485,7 +586,7 @@ public class AuthService : IAuthService
         return BuildOtpAlreadySentResponse(DateTime.UtcNow);
     }
 
-    public async Task<OtpFailure?> VerifyOtp(Guid userId, string otpCode)
+    private async Task<OtpFailure?> VerifyOtp(Guid userId, string otpCode)
     {
         var otp = await _otpRepository.GetLatestUnusedByUserAsync(userId);
 

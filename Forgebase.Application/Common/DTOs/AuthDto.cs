@@ -52,6 +52,8 @@ public class LoginDto
 
     [MaxLength(6)]
     public string? Otp { get; set; }
+
+    public Guid? OrganizationId { get; set; }
 }
 
 
@@ -87,4 +89,16 @@ public sealed class ResetPasswordDto
     public required string Password { get; set; }
     [Required, MaxLength(20)]
     public required string ConfirmPassword { get; set; }
+}
+
+
+public sealed record UserOrganizationDto(Guid Id, string Name, bool IsOwner);
+
+public class MeDto
+{
+    public Guid Id { get; set; }
+    public required string FirstName { get; set; }
+    public required string LastName { get; set; }
+    public required string Email { get; set; }
+    public UserOrganizationDto? ActiveOrganization { get; set; }
 }
