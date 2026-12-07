@@ -63,6 +63,13 @@ public static class DependencyInjection
 
         //Otp
         services.AddScoped<IOtpRepository, OtpRepository>();
+
+
+        //OrganizationInvtation
+        services.AddScoped<IOrganizationInvitationRepository, OrganizationInvitationRepository>();
+        services.AddScoped<IInvitationTokenGenerator, InvitationTokenGenerator>();
+        services.AddScoped<IOrrganizationInvitationService, OrganizationInvitationService>();
+
         return services;
     }
 
