@@ -482,6 +482,9 @@ public class AuthService : IAuthService
             FirstName = user.FirstName,
             LastName = user.LastName,
             Email = user.Email,
+            IsOwner = activeOrganization?.IsOwner == true,
+            Permissions = activeOrganization is null ? Array.Empty<string>()
+                : await _organizationMembershipRepository.GetEffectivePermissionsAsync(userId, activeOrganization.Id),
             ActiveOrganization = activeOrganization
         };
 
@@ -526,6 +529,8 @@ public class AuthService : IAuthService
             FirstName = user.FirstName,
             LastName = user.LastName,
             Email = user.Email,
+            IsOwner = organization.IsOwner,
+            Permissions = await _organizationMembershipRepository.GetEffectivePermissionsAsync(userId, organization.Id),
             ActiveOrganization = organization
         };
 

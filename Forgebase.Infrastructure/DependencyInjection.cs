@@ -39,10 +39,19 @@ public static class DependencyInjection
         services.AddDbContext<ForgebaseDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("DefaultConnection")));
 
+        services.AddScoped<Forgebase.Infrastructure.Persistence.Seeding.AccessControlSeeder>();
+        services.AddHostedService<Forgebase.Infrastructure.Persistence.Seeding.AccessControlSeedJob>();
+
         //EF
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
 
         services.AddScoped<IAuthService, AuthService>();
+
+        services.AddScoped<IRoleRepository, RoleRepository>();
+        services.AddScoped<IPermissionRepository, PermissionRepository>();
+        services.AddScoped<IRoleService, RoleService>();
+        services.AddScoped<IPermissionService, PermissionService>();
+        services.AddScoped<IAccessGuardService, AccessGuardService>();
 
         //User
         services.AddScoped<IUserService, UserService>();

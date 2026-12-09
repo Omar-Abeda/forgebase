@@ -102,13 +102,13 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
     public async Task<PageResult<OrganizationInvitationListItem>> ListAsync(
         Guid organizationId, Guid userId, int page, int pageSize, CancellationToken cancellationToken = default)
     {
-        await EnsureOwnerAsync(organizationId, userId);
+        await EnsureInvitationAccessAsync(organizationId, userId);
         return await _organizationInvitationRepository.ListAsync(organizationId, page, pageSize, cancellationToken);
     }
 
     public async Task CreateAndSendInvitationAsync(InviteToOrgDto request, Guid userId)
     {
-        await EnsureOwnerAsync(request.OrganizationId, userId);
+        await EnsureInvitationAccessAsync(request.OrganizationId, userId);
 
         var orgName = await _organizationRepository.GetOrgNameByIdAsync(request.OrganizationId)
          ?? throw new BadRequestException(AuthenticationErrorCodes.OrganizationNotFound, "Organization Not Found");
@@ -143,7 +143,7 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
         if (invitation is null || invitation.IsDeleted)
             throw new BadRequestException(InvitationsErrorCodes.InvitationNotFound, "Invitation not found");
 
-        await EnsureOwnerAsync(invitation.OrganizationId, userId);
+        await EnsureInvitationAccessAsync(invitation.OrganizationId, userId);
         var now = DateTime.UtcNow;
         EnsurePending(invitation, now);
 
@@ -166,7 +166,7 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
         if (invitation is null || invitation.IsDeleted)
             throw new BadRequestException(InvitationsErrorCodes.InvitationNotFound, "Invitation not found");
 
-        await EnsureOwnerAsync(invitation.OrganizationId, userId);
+        await EnsureInvitationAccessAsync(invitation.OrganizationId, userId);
         var now = DateTime.UtcNow;
         EnsurePending(invitation, now);
 
@@ -175,13 +175,16 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
         await _organizationInvitationRepository.UpdateAsync(invitation);
     }
 
-    private async Task EnsureOwnerAsync(Guid organizationId, Guid userId)
+    private async Task EnsureInvitationAccessAsync(Guid organizationId, Guid userId)
     {
         var membership = await _organizationMembershipRepository.GetMembershipAsync(userId, organizationId)
             ?? throw new BadRequestException(AuthenticationErrorCodes.MembershipNotFound, "membership not found");
 
-        if (!membership.IsOwner || membership.IsDeleted || membership.Status != OrganizationMembershipStatusEnum.Active)
-            throw new BadRequestException(InvitationsErrorCodes.NotPermittedToSendInvites, "Only active organization owners can manage invitations");
+        if (membership.IsDeleted || membership.Status != OrganizationMembershipStatusEnum.Active)
+            throw new BadRequestException(InvitationsErrorCodes.NotPermittedToSendInvites, "Invitation access is required");
+        var permissions = await _organizationMembershipRepository.GetEffectivePermissionsAsync(userId, organizationId);
+        if (!membership.IsOwner && !permissions.Contains(PermissionNames.InvitationsManage))
+            throw new BadRequestException(InvitationsErrorCodes.NotPermittedToSendInvites, "Invitation access is required");
     }
 
     private static void EnsurePending(OrganizationInvitation invitation, DateTime now)

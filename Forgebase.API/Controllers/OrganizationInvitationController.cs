@@ -1,3 +1,4 @@
+using Forgebase.API.Authorization;
 using System.Security.Claims;
 using Forgebase.Application.Common.Exceptions;
 using Microsoft.AspNetCore.Authorization;
@@ -42,6 +43,7 @@ public class OrganizationInvitationController : ControllerBase
         catch (BadRequestException exception) { return BadRequest(new { exception.Code, exception.Message }); }
     }
 
+    [Guard("Owner", PermissionNames.InvitationsManage)]
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] Guid organizationId,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken cancellationToken = default)
@@ -76,6 +78,7 @@ public class OrganizationInvitationController : ControllerBase
         }
     }
 
+    [Guard("Owner", PermissionNames.InvitationsManage)]
     [HttpPost]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -101,6 +104,7 @@ public class OrganizationInvitationController : ControllerBase
         }
     }
 
+    [Guard("Owner", PermissionNames.InvitationsManage)]
     [HttpPost("{invitationId:guid}/reinvite")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -123,6 +127,7 @@ public class OrganizationInvitationController : ControllerBase
             return BadRequest(new { exception.Code, exception.Message });
         }
     }
+    [Guard("Owner", PermissionNames.InvitationsManage)]
     [HttpPost("{invitationId:guid}/cancel")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

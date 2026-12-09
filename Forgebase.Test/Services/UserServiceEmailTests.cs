@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Data;
 using Forgebase.Application.Common.Configuration;
 using Forgebase.Application.Common.Interfaces;
@@ -128,8 +129,8 @@ public class UserServiceEmailTests
         Task<Invitation?> Forgebase.Application.Interfaces.Repositories.IRepository<Invitation>.GetByIdAsync(Guid id) => throw new NotSupportedException();
         public Task UpdateAsync(User entity) => throw new NotSupportedException();
         public Task UpdateAsync(Invitation entity) => throw new NotSupportedException();
-        Task<PageResult<User>> Forgebase.Application.Interfaces.Repositories.IRepository<User>.PaginateDataAsync(QueryParameters parameters, CancellationToken cancellationToken) => throw new NotSupportedException();
-        Task<PageResult<Invitation>> Forgebase.Application.Interfaces.Repositories.IRepository<Invitation>.PaginateDataAsync(QueryParameters parameters, CancellationToken cancellationToken) => throw new NotSupportedException();
+        Task<PageResult<User>> Forgebase.Application.Interfaces.Repositories.IRepository<User>.PaginateDataAsync(QueryParameters parameters, CancellationToken cancellationToken, Expression<Func<User, bool>>? predicate, params Expression<Func<User, object>>[] includes) => throw new NotSupportedException();
+        Task<PageResult<Invitation>> Forgebase.Application.Interfaces.Repositories.IRepository<Invitation>.PaginateDataAsync(QueryParameters parameters, CancellationToken cancellationToken, Expression<Func<Invitation, bool>>? predicate, params Expression<Func<Invitation, object>>[] includes) => throw new NotSupportedException();
         public void ClearTrackedChanges() => throw new NotSupportedException();
         public bool HasChanges() => throw new NotSupportedException();
     }

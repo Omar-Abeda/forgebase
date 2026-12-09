@@ -53,7 +53,6 @@ public class OrganizationInvitationListingTests
             await db.SaveChangesAsync();
         });
         var denied = await fixture.Get(path, token);
-        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
-        Assert.Equal("2000", (await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 }

@@ -1,0 +1,11 @@
+// Permission definitions are maintained in code and seeded by migrations, never by an API.
+public static class PermissionNames
+{
+    public const string InvitationsManage = "invitations.manage";
+    public const string MembersRead = "members.read";
+    public const string RolesRead = "roles.read";
+    public const string RolesManage = "roles.manage";
+    public const string RolesAssign = "roles.assign";
+    public const string PermissionsRead = "permissions.read";
+    public const string PermissionsAssign = "permissions.assign";
+}

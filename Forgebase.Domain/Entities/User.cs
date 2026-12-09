@@ -13,6 +13,9 @@ public class User: BaseEntity
     
     public  string LastName { get; set; }
     
+    public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
+    public ICollection<UserPermission> UserPermissions { get; set; } = new List<UserPermission>();
+
     public ICollection<OrganizationMembership> OrganizationMemberships { get; set; }
         = new List<OrganizationMembership>();
 
