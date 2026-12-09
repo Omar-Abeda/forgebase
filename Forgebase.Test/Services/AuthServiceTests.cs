@@ -235,13 +235,16 @@ public class AuthServiceTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddInfrastructure(new ConfigurationBuilder().Build());
+        services.AddInfrastructure(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Invitation:LifetimeDays"] = "3" })
+            .Build());
         services.AddSingleton<ITokenService>(CreateTokens());
         await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
         await using var scope = provider.CreateAsyncScope();
         Assert.IsType<SessionRepository>(scope.ServiceProvider.GetRequiredService<ISessionRepository>());
         Assert.IsType<OrganizationMembershipRepository>(scope.ServiceProvider.GetRequiredService<IOrganizationMembershipRepository>());
         Assert.IsType<AuthService>(scope.ServiceProvider.GetRequiredService<IAuthService>());
+        Assert.IsType<OrganizationInvitationService>(scope.ServiceProvider.GetRequiredService<IOrrganizationInvitationService>());
     }
 
 
@@ -408,7 +411,11 @@ public class AuthServiceTests
         public bool FailCommit { get; set; }
         public AuthService Service => new(new UserRepository(Db), this, new InvitationRepository(Db), this,
             new SiteOptions(), Tokens, new OtpRepository(Db), new OrganizationRepository(Db),
-            new TestSessionRepository(Db), new OrganizationMembershipRepository(Db), new SessionOptions());
+            new TestSessionRepository(Db), new OrganizationMembershipRepository(Db), new SessionOptions(),
+            new UserService(new UserRepository(Db), this, new InvitationRepository(Db), this, new SiteOptions()),
+            new OrganizationInvitationService(new InvitationTokenGenerator(), new OrganizationMembershipRepository(Db),
+                new OrganizationInvitationRepository(Db), new OrganizationRepository(Db), this, new SiteOptions(),
+                new InvitationOptions(), new UserRepository(Db), this));
         public async Task<User> AddUser(bool verified = true)
         {
             var user = new User("test@example.com", BCrypt.Net.BCrypt.HashPassword(Password), verified, "Test", "User");

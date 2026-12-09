@@ -39,6 +39,7 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
         // Host configuration is forwarded as startup arguments before Program reads JWT settings.
         builder.ConfigureHostConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["Invitation:LifetimeDays"] = "7",
             ["Jwt:Issuer"] = "integration-tests", ["Jwt:Audience"] = "integration-tests",
             ["Jwt:SigningKeyBase64"] = Convert.ToBase64String(new byte[32]), ["Jwt:AccessTokenMinutes"] = "30"
         }));
@@ -117,6 +118,8 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return Client.SendAsync(request);
     }
+
+    internal string? EmailBody(string email) => mailbox.Messages.GetValueOrDefault(email);
 
     internal string Sign(Guid user, Guid session)
     {

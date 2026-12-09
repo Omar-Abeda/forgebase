@@ -1,4 +1,6 @@
 {
+    "dotnet.preferCSharpExtension": true,
+    "dotnet.defaultSolution": "Forgebase.sln",
     "[csharp]": {
         "editor.defaultFormatter": "ms-dotnettools.csharp"
     }

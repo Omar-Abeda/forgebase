@@ -8,9 +8,10 @@ public class ForgebaseDbContext : DbContext
     public DbSet<Session> Sessions { get; set; } = null!;
     public DbSet<User> Users { get; set; } = null!;
     public DbSet<Invitation> Invitations { get; set; } = null!;
-    public DbSet<Organization> Organizations {get; set;} = null!;
+    public DbSet<Organization> Organizations { get; set; } = null!;
     public DbSet<OrganizationMembership> OrganizationMemberships { get; set; } = null!;
-    public DbSet<Otp> Otps {get; set;} = null!;
+    public DbSet<Otp> Otps { get; set; } = null!;
+    public DbSet<OrganizationInvitation> OrganizationInvitations = null!;
 
 
     public ForgebaseDbContext(DbContextOptions<ForgebaseDbContext> options) : base(options)
@@ -56,7 +57,7 @@ public class ForgebaseDbContext : DbContext
                 entity.HasIndex(e => e.Email).IsUnique();
             }
         );
-        
+
         builder.Entity<Organization>(entity =>
             {
                 entity.ToTable("organization");
@@ -103,6 +104,61 @@ public class ForgebaseDbContext : DbContext
                 .HasDefaultValue(0);
 
             entity.HasIndex(e => e.UserId);
+        });
+
+
+        builder.Entity<OrganizationInvitation>(entity =>
+        {
+            entity.ToTable("organizationInvitation");
+
+            entity.HasKey(e => e.Id);
+
+            entity.Property(e => e.Email)
+                .IsRequired()
+                .HasMaxLength(254);
+
+            // SHA-256 stored as a hexadecimal string.
+            entity.Property(e => e.TokenHash)
+                .IsRequired()
+                .HasMaxLength(64);
+
+            entity.Property(e => e.Status)
+                .IsRequired()
+                .HasConversion<string>()
+                .HasMaxLength(20);
+
+            entity.Property(e => e.ExpiresAtUtc)
+                .IsRequired();
+
+            entity.Property(e => e.LastSentAtUtc)
+                .IsRequired();
+
+            entity.Property(e => e.RespondedAtUtc)
+                .IsRequired(false);
+
+            entity.HasIndex(e => e.TokenHash)
+                .IsUnique();
+
+            entity.HasIndex(e => new
+            {
+                e.OrganizationId,
+                e.Email
+            });
+
+            entity.HasOne<Organization>()
+                .WithMany()
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(e => e.InvitedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(e => e.AcceptedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

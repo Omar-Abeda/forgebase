@@ -97,15 +97,15 @@ public sealed class AuthOrganizationTests
     }
 
     [Fact]
-    public async Task Login_ZeroActiveMemberships_ReturnsDefinedErrorWithoutSession()
+    public async Task Login_ZeroActiveMemberships_CreatesAccountSession()
     {
         await using var fixture = new AuthApiFixture();
         await fixture.Initialize(0);
         var response = await fixture.Login(null);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(AuthenticationErrorCodes.UserIsNotPartOfAnOrganization, body.GetProperty("code").GetString());
-        await fixture.Db(async db => Assert.Empty(await db.Sessions.ToListAsync()));
+        Assert.False(string.IsNullOrEmpty(body.GetProperty("accessToken").GetString()));
+        await fixture.Db(async db => Assert.Null((await db.Sessions.SingleAsync()).OrganizationId));
     }
 
     [Theory]

@@ -93,6 +93,8 @@ builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<ISessionValidator, SessionValidator>();
 builder.Services.AddScoped<SessionJwtBearerEvents>();
 
+builder.Services.AddHostedService<Forgebase.Infrastructure.BackgroundJobs.InvitationExpirationJob>();
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())

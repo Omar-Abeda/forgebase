@@ -13,7 +13,9 @@ public static class FilterExpressionBuilder
 
         var targetType = Nullable.GetUnderlyingType(property.Type) ?? property.Type;
 
-        var typedValue = Convert.ChangeType(rule.Value, targetType);
+        var typedValue = targetType == typeof(Guid)
+            ? Guid.Parse(rule.Value)
+            : Convert.ChangeType(rule.Value, targetType);
         if (typedValue is DateTime dt)
         {
             typedValue = dt.Kind == DateTimeKind.Unspecified

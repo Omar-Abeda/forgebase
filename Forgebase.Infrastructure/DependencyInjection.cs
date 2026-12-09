@@ -63,6 +63,22 @@ public static class DependencyInjection
 
         //Otp
         services.AddScoped<IOtpRepository, OtpRepository>();
+
+
+        services.AddOptions<InvitationOptions>()
+            .Configure(options => options.LifetimeDays =
+                configuration["Invitation:LifetimeDays"] is { } days ? int.Parse(days) : 0)
+            .Validate(options => options.LifetimeDays is > 0 and <= 36500,
+                "Invitation:LifetimeDays must be between 1 and 36500.")
+            .ValidateOnStart();
+        services.AddSingleton(provider =>
+            provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<InvitationOptions>>().Value);
+
+        //OrganizationInvtation
+        services.AddScoped<IOrganizationInvitationRepository, OrganizationInvitationRepository>();
+        services.AddScoped<IInvitationTokenGenerator, InvitationTokenGenerator>();
+        services.AddScoped<IOrrganizationInvitationService, OrganizationInvitationService>();
+
         return services;
     }
 

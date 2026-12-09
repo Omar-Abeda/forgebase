@@ -42,8 +42,8 @@ public class Repository<T>: IRepository<T> where T: BaseEntity
     public async Task<PageResult<T>> PaginateDataAsync(QueryParameters parameters,
         CancellationToken cancellationToken = default)
     {
-        var page = Math.Max(parameters.Page, 1);
         var pageSize = Math.Clamp(parameters.PageSize, 1, 100);
+        var page = Math.Clamp(parameters.Page, 1, int.MaxValue / pageSize);
 
         IQueryable<T> query = DbContext.Set<T>().Where(w => !w.IsDeleted);
 
