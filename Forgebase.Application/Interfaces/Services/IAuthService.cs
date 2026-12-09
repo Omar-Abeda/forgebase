@@ -6,6 +6,8 @@ public interface IAuthService
 
     Task<object> LoginAsync(LoginDto request);
 
+    Task RegisterInvitedUserAsync(RegisterUserDto request, string token);
+
     Task RegisterUserAsync(RegisterUserDto request);
 
     Task CompleteRegistrationAsync(RegisterOrganizationDto request);

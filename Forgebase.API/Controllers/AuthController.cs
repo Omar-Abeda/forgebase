@@ -172,6 +172,24 @@ public class AuthController : ControllerBase
         return Ok(new { Message = message });
     }
 
+    [AllowAnonymous]
+    [HttpPost("register-invited")]
+    public async Task<IActionResult> RegisterInvited(
+        [FromBody] RegisterUserDto request,
+        [FromHeader(Name = "X-Invitation-Token")] string? token)
+    {
+        Response.Headers["Cache-Control"] = "no-store";
+        try
+        {
+            await _authService.RegisterInvitedUserAsync(request, token ?? "");
+            return NoContent();
+        }
+        catch (BadRequestException exception)
+        {
+            return BadRequest(new { exception.Code, exception.Message });
+        }
+    }
+
     [HttpPost("register")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

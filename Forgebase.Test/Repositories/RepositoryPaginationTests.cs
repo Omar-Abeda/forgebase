@@ -10,6 +10,39 @@ namespace Forgebase.Test.Repositories;
 public sealed class RepositoryPaginationTests
 {
     [Fact]
+    public async Task PaginateDataAsync_FiltersGuidBeforeCounting()
+    {
+        await using var context = CreateContext();
+        var selected = CreateEntity(1, "Selected");
+        await context.AddRangeAsync(selected, CreateEntity(2, "Other"));
+        await context.SaveChangesAsync();
+        var result = await CreateRepository(context).PaginateDataAsync(new QueryParameters
+        {
+            Filters = [new FilterRule
+            {
+                Field = nameof(TestEntity.Id), Operation = FilterOperation.Eq, Value = selected.Id.ToString()
+            }]
+        });
+        Assert.Equal(1, result.TotalCount);
+        Assert.Equal(selected.Id, Assert.Single(result.Data).Id);
+    }
+
+    [Fact]
+    public async Task PaginateDataAsync_LargePageDoesNotOverflowOffset()
+    {
+        await using var context = CreateContext();
+        await context.AddAsync(CreateEntity(1, "First"));
+        await context.SaveChangesAsync();
+        var result = await CreateRepository(context).PaginateDataAsync(new QueryParameters
+        {
+            Page = int.MaxValue, PageSize = 100
+        });
+        Assert.Empty(result.Data);
+        Assert.Equal(int.MaxValue / 100, result.Page);
+        Assert.Equal(1, result.TotalCount);
+    }
+
+    [Fact]
     public async Task PaginateDataAsync_ReturnsRequestedPage_WithCorrectMetadata()
     {
         await using var context = CreateContext();

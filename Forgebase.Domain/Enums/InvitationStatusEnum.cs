@@ -3,5 +3,6 @@ public enum InvitationStatusEnum
     Pending,
     Accepted,
     Declined,
-    Revoked
+    Revoked,
+    Expired
 }

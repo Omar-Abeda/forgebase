@@ -28,7 +28,8 @@ public class UserServiceEmailTests
     {
         var dependencies = new Dependencies();
         var service = new AuthService(dependencies, dependencies, dependencies, dependencies,
-            new SiteOptions { Url = "https://example.com/accept?source=email#invite" }, null!, null!, null!, null!, null!, new Forgebase.Application.Common.Options.SessionOptions());
+            new SiteOptions { Url = "https://example.com/accept?source=email#invite" }, null!, null!, null!, null!, null!, new Forgebase.Application.Common.Options.SessionOptions(),
+            new UserService(dependencies, dependencies, dependencies, dependencies, new SiteOptions()), null!);
 
         await service.RegisterUserAsync(Request());
 
@@ -60,7 +61,8 @@ public class UserServiceEmailTests
     }
 
     private static AuthService Service(Dependencies dependencies) =>
-        new(dependencies, dependencies, dependencies, dependencies, new SiteOptions(), null!, null!, null!, null!, null!, new Forgebase.Application.Common.Options.SessionOptions());
+        new(dependencies, dependencies, dependencies, dependencies, new SiteOptions(), null!, null!, null!, null!, null!, new Forgebase.Application.Common.Options.SessionOptions(),
+            new UserService(dependencies, dependencies, dependencies, dependencies, new SiteOptions()), null!);
 
     private static RegisterUserDto Request() => new()
     {

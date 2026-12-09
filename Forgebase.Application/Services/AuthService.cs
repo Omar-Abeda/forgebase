@@ -10,8 +10,10 @@ using Forgebase.Domain.Entities;
 
 public class AuthService : IAuthService
 {
+    private readonly IOrrganizationInvitationService _organizationInvitationService;
     private readonly IInvitationRepository _invitationRepository;
     private readonly IUserRepository _userRepository;
+    private readonly IUserService _userService;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
     private readonly SiteOptions _siteOptions;
@@ -32,8 +34,12 @@ public class AuthService : IAuthService
       IOrganizationRepository organizationRepository,
       ISessionRepository sessionRepository,
       IOrganizationMembershipRepository organizationMembershipRepository,
-      SessionOptions sessionOptions)
+      SessionOptions sessionOptions,
+      IUserService userService,
+      IOrrganizationInvitationService organizationInvitationService)
     {
+        _organizationInvitationService = organizationInvitationService;
+        _userService = userService;
         _sessionRepository = sessionRepository;
         _sessionOptions = sessionOptions;
         _userRepository = userRepository;
@@ -47,33 +53,31 @@ public class AuthService : IAuthService
         _organizationMembershipRepository = organizationMembershipRepository;
     }
 
+    public async Task RegisterInvitedUserAsync(RegisterUserDto request, string token)
+    {
+        var invitation = await _organizationInvitationService.ValidateInvitationAsync(request.Email, token);
+        var user = await _userService.CreateUserAsync(request);
+        user.VerifyAccount();
+
+        await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            user = await _userRepository.AddAsync(user);
+            await _organizationInvitationService.JoinOrganizationAsync(invitation, user);
+            await _unitOfWork.CommitAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackAsync();
+            throw;
+        }
+
+        await _organizationInvitationService.SendWelcomeAsync(user, invitation);
+    }
+
     public async Task RegisterUserAsync(RegisterUserDto request)
     {
-        if (request.Password != request.ConfirmPassword)
-        {
-            throw new BadRequestException(AuthenticationErrorCodes.PasswordMissmatch, "Password Missmatch");
-        }
-
-        if (!PasswordValidator.IsValid(request.Password))
-        {
-            throw new BadRequestException(AuthenticationErrorCodes.WeakPassword, "Weak Password");
-        }
-
-        var passwordHash = HashPassword(request.Password);
-
-        var emailCheck = await _userRepository.ExistByEmailAsync(request.Email);
-
-        if (emailCheck)
-        {
-            throw new BadRequestException(AuthenticationErrorCodes.EmailAlreadyExist, "Email Already Exists");
-        }
-
-        var user = new User(
-            email: request.Email,
-            passwordHash: passwordHash,
-            isVerified: false,
-            firstName: request.FirstName,
-            lastName: request.LastName);
+        var user = await _userService.CreateUserAsync(request);
 
         Invitation invitation;
 
@@ -205,11 +209,9 @@ public class AuthService : IAuthService
         var organizationId = request.OrganizationId;
         if (!organizationId.HasValue)
         {
-            if (organizations.Count == 0)
-                throw new BadRequestException(AuthenticationErrorCodes.UserIsNotPartOfAnOrganization, "UserIsNotPartOfAnOrganization");
             if (organizations.Count > 1)
                 return organizations;
-            organizationId = organizations[0].Id;
+            organizationId = organizations.Count == 1 ? organizations[0].Id : null;
         }
         else if (!organizations.Any(organization => organization.Id == organizationId))
         {
