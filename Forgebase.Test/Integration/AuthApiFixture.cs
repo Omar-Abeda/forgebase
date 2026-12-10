@@ -51,6 +51,11 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
         builder.UseEnvironment("Testing");
         builder.ConfigureServices(services =>
         {
+            services.AddControllers().AddApplicationPart(typeof(GuardProbeController).Assembly);
+            // These API tests create their database after host startup. Seeder startup is tested separately.
+            var seedJob = services.Single(d => d.ServiceType == typeof(IHostedService)
+                && d.ImplementationType == typeof(Forgebase.Infrastructure.Persistence.Seeding.AccessControlSeedJob));
+            services.Remove(seedJob);
             services.RemoveAll<ForgebaseDbContext>();
             services.RemoveAll<DbContextOptions<ForgebaseDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<ForgebaseDbContext>>();
@@ -78,6 +83,7 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
             db.Add(suspended);
             db.Add(Membership(Other, Unrelated, true));
             await db.SaveChangesAsync();
+            await new Forgebase.Infrastructure.Persistence.Seeding.AccessControlSeeder(db).SeedAsync();
         });
     }
 

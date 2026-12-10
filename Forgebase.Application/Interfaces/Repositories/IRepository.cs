@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Forgebase.Application.Common.Queries;
 
 namespace Forgebase.Application.Interfaces.Repositories;
@@ -11,5 +12,6 @@ public interface IRepository<T> where T: class
     Task UpdateAsync(T entity);
 
     Task<PageResult<T>> PaginateDataAsync(QueryParameters parameters,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, Expression<Func<T, bool>>? predicate = null,
+        params Expression<Func<T, object>>[] includes);
 }

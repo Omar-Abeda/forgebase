@@ -5,6 +5,11 @@ namespace Forgebase.Infrastructure.Persistence;
 
 public class ForgebaseDbContext : DbContext
 {
+    public DbSet<Role> Roles { get; set; } = null!;
+    public DbSet<Permission> Permissions { get; set; } = null!;
+    public DbSet<UserRole> UserRoles { get; set; } = null!;
+    public DbSet<UserPermission> UserPermissions { get; set; } = null!;
+    public DbSet<RolePermission> RolePermissions { get; set; } = null!;
     public DbSet<Session> Sessions { get; set; } = null!;
     public DbSet<User> Users { get; set; } = null!;
     public DbSet<Invitation> Invitations { get; set; } = null!;
@@ -21,6 +26,14 @@ public class ForgebaseDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
+        builder.Entity<SeedHistory>(entity =>
+        {
+            entity.ToTable("seedHistory");
+            entity.HasKey(s => s.Name);
+            entity.Property(s => s.Name).HasMaxLength(200);
+            entity.Property(s => s.CompletedAtUtc).IsRequired();
+        });
+        ConfigureAccessControl(builder);
         builder.Entity<Session>(entity =>
         {
             entity.ToTable("session");
@@ -161,6 +174,73 @@ public class ForgebaseDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }
+    private static void ConfigureAccessControl(ModelBuilder builder)
+    {
+        builder.Entity<OrganizationMembership>().HasAlternateKey(m => new { m.OrganizationId, m.OrgUserId });
+        builder.Entity<Role>(entity =>
+        {
+            entity.ToTable("role");
+            entity.HasKey(r => r.Id);
+            entity.Property(r => r.Name).HasMaxLength(100).IsRequired();
+            entity.Property(r => r.NormalizedName).HasMaxLength(100).IsRequired();
+            entity.Property(r => r.Description).HasMaxLength(500);
+            entity.HasIndex(r => new { r.OrganizationId, r.NormalizedName }).IsUnique();
+            entity.HasIndex(r => r.NormalizedName).IsUnique().HasFilter("\"OrganizationId\" IS NULL");
+            entity.HasOne(r => r.Organization).WithMany().HasForeignKey(r => r.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasData(new Role {
+                Id = Guid.Parse("91000000-0000-0000-0000-000000000001"), OrganizationId = null,
+                Name = "Viewer", NormalizedName = "VIEWER", Description = "Read-only access to roles and the permission catalog",
+                CreatedAt = new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc) });
+        });
+        builder.Entity<Permission>(entity =>
+        {
+            entity.ToTable("permission");
+            entity.HasKey(p => p.Id);
+            entity.Property(p => p.Name).HasMaxLength(100).IsRequired();
+            entity.Property(p => p.Description).HasMaxLength(500).IsRequired();
+            entity.HasIndex(p => p.Name).IsUnique();
+            var created = new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc);
+            entity.HasData(
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000006"), Name = PermissionNames.InvitationsManage, Description = "Send, view, resend and cancel organization invitations", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000007"), Name = PermissionNames.MembersRead, Description = "View organization members for access management", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000001"), Name = PermissionNames.RolesRead, Description = "View organization roles and user role assignments", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000002"), Name = PermissionNames.RolesManage, Description = "Create, edit and delete organization roles", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000003"), Name = PermissionNames.RolesAssign, Description = "Assign and revoke organization user roles", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000004"), Name = PermissionNames.PermissionsRead, Description = "View the permission catalog and user permission assignments", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000005"), Name = PermissionNames.PermissionsAssign, Description = "Assign and revoke direct organization user permissions", CreatedAt = created });
+        });
+        builder.Entity<UserRole>(entity =>
+        {
+            entity.ToTable("userRole");
+            entity.HasKey(x => new { x.OrganizationId, x.UserId, x.RoleId });
+            entity.HasOne(x => x.User).WithMany(x => x.UserRoles).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<OrganizationMembership>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.UserId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.OrgUserId }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Role).WithMany(x => x.UserRoles).HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<UserPermission>(entity =>
+        {
+            entity.ToTable("userPermission");
+            entity.HasKey(x => new { x.OrganizationId, x.UserId, x.PermissionId });
+            entity.HasOne(x => x.User).WithMany(x => x.UserPermissions).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<OrganizationMembership>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.UserId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.OrgUserId }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Permission).WithMany(x => x.UserPermissions).HasForeignKey(x => x.PermissionId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<RolePermission>(entity =>
+        {
+            entity.ToTable("rolePermission");
+            entity.HasKey(x => x.Id);
+            entity.HasData(
+                new RolePermission { Id = Guid.Parse("92000000-0000-0000-0000-000000000001"), RoleId = Guid.Parse("91000000-0000-0000-0000-000000000001"), PermissionId = Guid.Parse("90000000-0000-0000-0000-000000000001") },
+                new RolePermission { Id = Guid.Parse("92000000-0000-0000-0000-000000000002"), RoleId = Guid.Parse("91000000-0000-0000-0000-000000000001"), PermissionId = Guid.Parse("90000000-0000-0000-0000-000000000004") });
+            entity.HasIndex(x => new { x.RoleId, x.PermissionId }).IsUnique();
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Role).WithMany(x => x.RolePermissions).HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Permission).WithMany(x => x.RolePermissions).HasForeignKey(x => x.PermissionId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
 }
 
 

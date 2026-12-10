@@ -16,25 +16,30 @@ public class OrganizationInvitationRepository : Repository<OrganizationInvitatio
     public async Task<PageResult<MyOrganizationInvitation>> ListForEmailAsync(
         string email, int page, int pageSize, CancellationToken cancellationToken = default)
     {
-        page = Math.Clamp(page, 1, int.MaxValue / 100);
-        pageSize = Math.Clamp(pageSize, 1, 100);
         var normalizedEmail = email.Trim().ToLowerInvariant();
-        var query = from invitation in _context.Set<OrganizationInvitation>().AsNoTracking()
-                    join organization in _context.Set<Forgebase.Domain.Entities.Organization>()
-                        on invitation.OrganizationId equals organization.Id
-                    where !invitation.IsDeleted && !organization.IsDeleted
-                        && invitation.Email.ToLower() == normalizedEmail
-                    select new { invitation, organization.Name };
-        var count = await query.CountAsync(cancellationToken);
+        var result = await PaginateDataAsync(new QueryParameters
+        {
+            Page = page,
+            PageSize = pageSize,
+            SortBy = nameof(OrganizationInvitation.CreatedAt),
+            SortDirection = SortDirection.Desc
+        }, cancellationToken, i => i.Email.ToLower() == normalizedEmail
+            && _context.Organizations.Any(o => o.Id == i.OrganizationId && !o.IsDeleted));
+        var organizationIds = result.Data.Select(i => i.OrganizationId).Distinct().ToArray();
+        var names = await _context.Organizations.AsNoTracking()
+            .Where(o => organizationIds.Contains(o.Id))
+            .ToDictionaryAsync(o => o.Id, o => o.Name, cancellationToken);
         var now = DateTime.UtcNow;
-        var data = await query.OrderByDescending(x => x.invitation.CreatedAt).ThenBy(x => x.invitation.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(x => new MyOrganizationInvitation(x.invitation.Id, x.invitation.OrganizationId,
-                x.Name, x.invitation.Status == InvitationStatusEnum.Pending && x.invitation.ExpiresAtUtc <= now
-                    ? "Expired" : x.invitation.Status.ToString(),
-                x.invitation.CreatedAt, x.invitation.ExpiresAtUtc, x.invitation.RespondedAtUtc))
-            .ToArrayAsync(cancellationToken);
-        return new PageResult<MyOrganizationInvitation> { Data = data, Page = page, PageSize = pageSize, TotalCount = count };
+        return new PageResult<MyOrganizationInvitation>
+        {
+            Page = result.Page,
+            PageSize = result.PageSize,
+            TotalCount = result.TotalCount,
+            Data = result.Data.Select(i => new MyOrganizationInvitation(i.Id, i.OrganizationId,
+                names[i.OrganizationId], i.Status == InvitationStatusEnum.Pending && i.ExpiresAtUtc <= now
+                    ? "Expired" : i.Status.ToString(),
+                i.CreatedAt, i.ExpiresAtUtc, i.RespondedAtUtc)).ToArray()
+        };
     }
 
     public async Task<bool> TryDeclineAsync(Guid id, string email, DateTime now) =>

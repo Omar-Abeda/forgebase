@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Diagnostics.CodeAnalysis;
 using Forgebase.Application.Common.Queries;
 using Forgebase.Application.Interfaces.Repositories;
@@ -40,12 +41,15 @@ public class Repository<T>: IRepository<T> where T: BaseEntity
     }
     
     public async Task<PageResult<T>> PaginateDataAsync(QueryParameters parameters,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Expression<Func<T, bool>>? predicate = null,
+        params Expression<Func<T, object>>[] includes)
     {
         var pageSize = Math.Clamp(parameters.PageSize, 1, 100);
         var page = Math.Clamp(parameters.Page, 1, int.MaxValue / pageSize);
 
-        IQueryable<T> query = DbContext.Set<T>().Where(w => !w.IsDeleted);
+        IQueryable<T> query = DbSet.Where(w => !w.IsDeleted);
+        if (predicate is not null) query = query.Where(predicate);
+        foreach (var include in includes) query = query.Include(include);
 
         query = (from rule in parameters.Filters
                 let field = ResolveField(rule.Field)

@@ -49,11 +49,10 @@ public class OrganizationInvitationListingTests
         await fixture.Db(async db =>
         {
             var membership = await db.OrganizationMemberships.SingleAsync(m => m.OrganizationId == fixture.A.Id && m.OrgUserId == fixture.Main.Id);
-            membership.IsOwner = false;
+            await db.UserRoles.Where(r => r.OrganizationId == fixture.A.Id && r.UserId == fixture.Main.Id).ExecuteDeleteAsync();
             await db.SaveChangesAsync();
         });
         var denied = await fixture.Get(path, token);
-        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
-        Assert.Equal("2000", (await denied.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 }
