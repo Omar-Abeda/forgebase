@@ -45,7 +45,7 @@ public class OrganizationInvitationListingTests
         Assert.Equal("Pending", item.GetProperty("status").GetString());
         Assert.False(item.TryGetProperty("tokenHash", out _));
         foreach (var organization in new[] { fixture.B.Id, fixture.Suspended.Id, fixture.Unrelated.Id })
-            Assert.Equal(HttpStatusCode.BadRequest, (await fixture.Get($"/api/organization-invitations?organizationId={organization}", token)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await fixture.Get($"/api/organization-invitations?organizationId={organization}", token)).StatusCode);
         await fixture.Db(async db =>
         {
             var membership = await db.OrganizationMemberships.SingleAsync(m => m.OrganizationId == fixture.A.Id && m.OrgUserId == fixture.Main.Id);

@@ -1,6 +1,4 @@
 using System.Data.Common;
-using System.Security.Cryptography;
-using System.Text;
 using Forgebase.Application.Common.Configuration;
 using Forgebase.Application.Common.Exceptions;
 using Forgebase.Application.Common.Interfaces;
@@ -19,7 +17,7 @@ public class AuthService : IAuthService
     private readonly IEmailSender _emailSender;
     private readonly SiteOptions _siteOptions;
     private readonly IOrganizationRepository _organizationRepository;
-    private readonly IOtpRepository _otpRepository;
+    private readonly IOtpService _otpService;
     private readonly ISessionRepository _sessionRepository;
     private readonly SessionOptions _sessionOptions;
     private readonly ITokenService _tokenService;
@@ -31,7 +29,7 @@ public class AuthService : IAuthService
       IEmailSender emailSender,
       SiteOptions siteOptions,
       ITokenService tokenService,
-      IOtpRepository otpRepository,
+      IOtpService otpService,
       IOrganizationRepository organizationRepository,
       ISessionRepository sessionRepository,
       IOrganizationMembershipRepository organizationMembershipRepository,
@@ -50,7 +48,7 @@ public class AuthService : IAuthService
         _emailSender = emailSender;
         _siteOptions = siteOptions;
         _organizationRepository = organizationRepository;
-        _otpRepository = otpRepository;
+        _otpService = otpService;
         _tokenService = tokenService;
         _organizationMembershipRepository = organizationMembershipRepository;
     }
@@ -222,27 +220,12 @@ public class AuthService : IAuthService
         }
 
 
-        if (string.IsNullOrWhiteSpace(request.Otp))
-        {
-            await _unitOfWork.BeginTransactionAsync();
-            try
-            {
-                var response = await CreateAndSendOtpByEmail(user.Id, fixedEmail);
-                await _unitOfWork.CommitAsync();
-                return response;
-            }
-            catch
-            {
-                await _unitOfWork.RollbackAsync();
-                throw;
-            }
-        }
-
-        OtpFailure? failure;
+        OtpResult otpResult;
         await _unitOfWork.BeginTransactionAsync();
         try
         {
-            failure = await VerifyOtp(user.Id, request.Otp);
+            otpResult = await _otpService.ProcessAsync(user.Id, fixedEmail, request.Otp,
+                verify: !string.IsNullOrWhiteSpace(request.Otp));
             // Persist failed attempts as well as successful consumption.
             await _unitOfWork.CommitAsync();
         }
@@ -251,8 +234,10 @@ public class AuthService : IAuthService
             await _unitOfWork.RollbackAsync();
             throw;
         }
-        if (failure is not null)
+        if (otpResult.Failure is { } failure)
             throw new BadRequestException(failure.Code, failure.Message);
+        if (otpResult.Challenge is not null)
+            return otpResult.Challenge;
 
         await _unitOfWork.BeginTransactionAsync();
 
@@ -306,35 +291,16 @@ public class AuthService : IAuthService
         var user = await _userRepository.GetUserByEmailAsync(email);
         var starting = request.RecoveryId is null && string.IsNullOrWhiteSpace(request.Otp)
             && request.Password is null && request.ConfirmPassword is null;
-        var sentResponse = new { Message = "If the account is eligible, a recovery email has been sent." };
-
         if (starting)
         {
-            if (user is null || !user.IsVerified || user.IsDeleted)
-                return sentResponse;
-
             await _unitOfWork.BeginTransactionAsync();
             try
             {
-                var existing = await _otpRepository.GetActiveOtpAsync(user.Id, DateTime.UtcNow, true);
-                if (existing is null)
-                {
-                    var otp = await _otpRepository.AddAsync(new Otp
-                    {
-                        UserId = user.Id,
-                        OtpCode = GenerateCode(),
-                        IsPasswordRecovery = true
-                    });
-                    var url = new UriBuilder(_siteOptions.Url);
-                    var query = url.Query.TrimStart('?');
-                    url.Query = (query.Length > 0 ? query + "&" : "") + $"recoveryId={otp.Id:D}";
-                    await _emailSender.SendAsync(user.Email, "Reset your Forgebase password",
-                        $"Open this link to recover your password:\n{url.Uri.AbsoluteUri}\n\n" +
-                        $"Your verification code is: {otp.OtpCode}\n\n" +
-                        "This link and code expire in 5 minutes and can only be used once.");
-                }
+                var result = await _otpService.ProcessAsync(
+                    user is { IsVerified: true, IsDeleted: false } ? user.Id : null,
+                    email, null, verify: false, passwordRecovery: true);
                 await _unitOfWork.CommitAsync();
-                return sentResponse;
+                return result.Challenge ?? new { OtpRequired = false };
             }
             catch
             {
@@ -343,10 +309,7 @@ public class AuthService : IAuthService
             }
         }
 
-        var recovery = request.RecoveryId.HasValue
-            ? await _otpRepository.GetByIdAsync(request.RecoveryId.Value) : null;
-        if (user is null || !user.IsVerified || user.IsDeleted || recovery is null ||
-            !recovery.IsPasswordRecovery || recovery.UserId != user.Id || recovery.IsUsed || recovery.IsDeleted)
+        if (user is null || !user.IsVerified || user.IsDeleted)
             throw new BadRequestException(AuthenticationErrorCodes.InvalidOtp, "Invalid recovery request");
 
         ValidateNewPassword(request.Password, request.ConfirmPassword);
@@ -354,7 +317,8 @@ public class AuthService : IAuthService
         await _unitOfWork.BeginTransactionAsync();
         try
         {
-            failure = await VerifyOtpRecord(recovery, request.Otp ?? "");
+            failure = (await _otpService.ProcessAsync(user.Id, email, request.Otp,
+                verify: true, passwordRecovery: true, recoveryId: request.RecoveryId)).Failure;
             if (failure is null)
                 await UpdatePassword(user, request.Password!);
             // Failed attempts must persist even though the request returns an error.
@@ -551,118 +515,5 @@ public class AuthService : IAuthService
     private static string HashPassword(string password) => BCrypt.Net.BCrypt.HashPassword(password);
 
     private static bool VerifyPassword(string password, string hash) => BCrypt.Net.BCrypt.Verify(password, hash);
-
-    //Otp Logic=========================================================================================
-    internal static string GenerateCode(int length = 6)
-    {
-        const string digits = "0123456789";
-        var sb = new StringBuilder(length);
-
-        for (int i = 0; i < length; i++)
-        {
-            sb.Append(digits[RandomNumberGenerator.GetInt32(digits.Length)]);
-        }
-
-        return sb.ToString();
-    }
-
-    private async Task<object> CreateAndSendOtpByEmail(Guid userId, string email)
-    {
-
-        var otp = await _otpRepository.GetActiveOtpAsync(userId, DateTime.UtcNow);
-
-        if (otp == null)
-        {
-            var otpCode = GenerateCode();
-
-            var newOtp = new Otp
-            {
-                OtpCode = otpCode,
-                UserId = userId
-            };
-
-            newOtp = await _otpRepository.AddAsync(newOtp);
-
-            await _emailSender.SendAsync(
-            email,
-            "Your Forgebase verification code",
-            $"Your verification code is: {newOtp.OtpCode}\n\n" +
-            "This code expires in 5 minutes and can only be used once.\n\n" +
-            "If you didn't request this code, you can ignore this email.\n\n" +
-            "The Forgebase team");
-
-            return BuildOtpSentResponse(DateTime.UtcNow);
-        }
-
-        return BuildOtpAlreadySentResponse(DateTime.UtcNow);
-    }
-
-    private async Task<OtpFailure?> VerifyOtp(Guid userId, string otpCode)
-    {
-        var otp = await _otpRepository.GetLatestUnusedByUserAsync(userId);
-
-        if (otp is null)
-            return new(AuthenticationErrorCodes.InvalidOtp, "Invalid OTP");
-
-        return await VerifyOtpRecord(otp, otpCode);
-    }
-
-    private async Task<OtpFailure?> VerifyOtpRecord(Otp otp, string otpCode)
-    {
-        if (otp.CreatedAt <= DateTime.UtcNow.AddMinutes(-5))
-            return new(AuthenticationErrorCodes.OtpExpired, "The OTP has expired");
-
-        if (otp.Attempts >= 3)
-            return new(AuthenticationErrorCodes.OtpLocked, "OTP locked");
-
-        if (otp.OtpCode != otpCode)
-        {
-            otp.Attempts++;
-
-            if (otp.Attempts >= 3)
-                otp.IsUsed = true;
-
-            await _otpRepository.UpdateAsync(otp);
-
-            return otp.IsUsed
-                ? new(AuthenticationErrorCodes.OtpLocked, "Wrong OTP sent, locked")
-                : new(AuthenticationErrorCodes.InvalidOtp, "Wrong OTP sent");
-        }
-
-        otp.IsUsed = true;
-        await _otpRepository.UpdateAsync(otp);
-
-        return null;
-    }
-
-
-    private object BuildOtpSentResponse(DateTime createdAtUtc)
-    {
-        var expiresAtUtc = createdAtUtc.AddMinutes(5);
-        var expiresInMs = (long)Math.Max(0, (expiresAtUtc - DateTime.UtcNow).TotalMilliseconds);
-
-        return new
-        {
-            message = "Otp Sent",
-            expiresInMs
-        };
-    }
-
-    private object BuildOtpAlreadySentResponse(DateTime createdAtUtc)
-    {
-        var expiresAtUtc = createdAtUtc.AddMinutes(5);
-        var expiresInMs = (long)Math.Max(0, (expiresAtUtc - DateTime.UtcNow).TotalMilliseconds);
-
-        return new
-        {
-            message = "Otp Has Already Been Sent",
-            expiresInMs
-        };
-    }
-
-
-    //Sessions===========================================================================================
-
-
 
 }

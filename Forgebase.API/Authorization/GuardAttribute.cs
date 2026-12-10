@@ -30,7 +30,17 @@ public class GuardAttribute : Attribute, IAsyncAuthorizationFilter
             return;
         }
         var access = context.HttpContext.RequestServices.GetRequiredService<IAccessGuardService>();
-        if (!await access.HasAccessAsync(userId, sessionId, Role, Permission, context.HttpContext.RequestAborted))
+        try
+        {
+            var organizationId = await access.RequireAccessAsync(userId, sessionId, Role, Permission, context.HttpContext.RequestAborted);
+            var requested = context.RouteData.Values["organizationId"]?.ToString()
+                ?? context.HttpContext.Request.Query["organizationId"].FirstOrDefault();
+            if (requested is not null && (!Guid.TryParse(requested, out var target) || target != organizationId))
+                context.Result = new ForbidResult();
+        }
+        catch (Forgebase.Application.Common.Exceptions.ForbiddenException)
+        {
             context.Result = new ForbidResult();
+        }
     }
 }

@@ -84,14 +84,22 @@ public sealed class AuthOrganizationTests
     {
         await using var fixture = new AuthApiFixture();
         await fixture.Initialize();
-        var response = await fixture.Login(null);
+        var response = await fixture.Client.PostAsJsonAsync("/api/auth/login", new LoginDto
+        {
+            Email = fixture.Main.Email, Password = AuthApiFixture.Password
+        });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var choices = await response.Content.ReadFromJsonAsync<List<UserOrganizationDto>>();
         Assert.NotNull(choices);
         Assert.Equal(new[] { new UserOrganizationDto(fixture.A.Id, fixture.A.Name, true),
             new UserOrganizationDto(fixture.B.Id, fixture.B.Name, false) }, choices.OrderBy(o => o.Name));
-        await fixture.Db(async db => Assert.Empty(await db.Sessions.ToListAsync()));
-        // Choosing an entry currently requires a fresh OTP: the discovery OTP was consumed.
+        await fixture.Db(async db =>
+        {
+            Assert.Empty(await db.Sessions.ToListAsync());
+            Assert.Empty(await db.Otps.ToListAsync());
+        });
+        Assert.Null(fixture.EmailBody(fixture.Main.Email));
+        // Organization selection precedes the OTP challenge; choosing an entry starts authentication.
         var token = await fixture.Authenticate(fixture.B.Id);
         await AssertProfile(fixture, token, fixture.B, false);
     }
@@ -117,9 +125,17 @@ public sealed class AuthOrganizationTests
         await using var fixture = new AuthApiFixture();
         await fixture.Initialize();
         var id = Selection(fixture, selection);
-        var response = await fixture.Login(id);
-        // Check persistence before the response so an unsafe session is visible in failures.
-        await fixture.Db(async db => Assert.Empty(await db.Sessions.Where(s => s.OrganizationId == id).ToListAsync()));
+        var response = await fixture.Client.PostAsJsonAsync("/api/auth/login", new LoginDto
+        {
+            Email = fixture.Main.Email, Password = AuthApiFixture.Password, OrganizationId = id
+        });
+        // Invalid selection must be rejected before issuing an OTP or creating a session.
+        await fixture.Db(async db =>
+        {
+            Assert.Empty(await db.Sessions.ToListAsync());
+            Assert.Empty(await db.Otps.ToListAsync());
+        });
+        Assert.Null(fixture.EmailBody(fixture.Main.Email));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(AuthenticationErrorCodes.MembershipNotFound, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         AssertNoOrganizationData(await response.Content.ReadAsStringAsync(), fixture);

@@ -36,6 +36,33 @@ public class OrganizationInvitationAcceptanceTests
         Assert.Equal(HttpStatusCode.BadRequest, (await Accept(fixture, fixture.Other.Email)).StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovedMember_RequiresInvitationIssuedAfterRemoval_AndKeepsIdentity(bool freshInvitation)
+    {
+        await using var fixture = new AuthApiFixture();
+        await fixture.Initialize();
+        var invitation = await Seed(fixture, fixture.Other.Email);
+        Guid membershipId = default;
+        await fixture.Db(async db => {
+            var member = new OrganizationMembership { OrganizationId = fixture.A.Id, OrgUserId = fixture.Other.Id,
+                Status = OrganizationMembershipStatusEnum.Removed,
+                SuspendedAt = invitation.CreatedAt.AddMinutes(freshInvitation ? -1 : 1) };
+            db.Add(member);
+            await db.SaveChangesAsync();
+            membershipId = member.Id;
+        });
+        Assert.Equal(freshInvitation ? HttpStatusCode.OK : HttpStatusCode.BadRequest,
+            (await Accept(fixture, fixture.Other.Email)).StatusCode);
+        await fixture.Db(async db => {
+            var member = await db.OrganizationMemberships.SingleAsync(m => m.Id == membershipId);
+            Assert.Equal(freshInvitation ? OrganizationMembershipStatusEnum.Active : OrganizationMembershipStatusEnum.Removed, member.Status);
+            Assert.Equal(freshInvitation ? InvitationStatusEnum.Accepted : InvitationStatusEnum.Pending,
+                (await db.Set<OrganizationInvitation>().FindAsync(invitation.Id))!.Status);
+        });
+    }
+
     [Fact]
     public async Task NewUser_ReceivesToken_RegistersVerifiedWithoutNormalInvitation()
     {

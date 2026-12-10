@@ -2,5 +2,6 @@ public enum OrganizationMembershipStatusEnum
 {
     Active,
     Pending,
-    Suspended
+    Suspended,
+    Removed
 }

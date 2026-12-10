@@ -2,6 +2,10 @@
 public static class PermissionNames
 {
     public const string InvitationsManage = "invitations.manage";
+    public const string MembersRoleChange = "members.role.change";
+    public const string MembersDeactivate = "members.deactivate";
+    public const string MembersReactivate = "members.reactivate";
+    public const string MembersRemove = "members.remove";
     public const string MembersRead = "members.read";
     public const string RolesRead = "roles.read";
     public const string RolesManage = "roles.manage";

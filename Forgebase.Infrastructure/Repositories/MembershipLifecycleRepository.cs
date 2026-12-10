@@ -1,0 +1,57 @@
+using System.Data;
+using Forgebase.Application.Common.Exceptions;
+using Forgebase.Application.Common.Queries;
+using Forgebase.Domain.Entities;
+using Forgebase.Infrastructure.Persistence;
+using Forgebase.Infrastructure.Repositories;
+using Microsoft.EntityFrameworkCore;
+
+public class MembershipLifecycleRepository : Repository<OrganizationMembership>, IMembershipLifecycleRepository
+{
+    private readonly ForgebaseDbContext _db;
+    public MembershipLifecycleRepository(ForgebaseDbContext db) : base(db) { _db = db; }
+
+    public async Task<PageResult<MemberDetailsDto>> ListAsync(Guid organization, int page, int pageSize)
+    {
+        var result = await PaginateDataAsync(new QueryParameters
+        {
+            Page = page,
+            PageSize = pageSize,
+            SortDirection = SortDirection.Asc
+        }, predicate: m => m.OrganizationId == organization && !m.OrgUser.IsDeleted,
+            includes: m => m.OrgUser);
+        var members = result.Data;
+        var users = members.Select(m => m.OrgUserId).ToArray();
+        var roles = await _db.UserRoles.Where(r => r.OrganizationId == organization && users.Contains(r.UserId) && !r.Role.IsDeleted).ToListAsync();
+        return new PageResult<MemberDetailsDto> { Page = result.Page, PageSize = result.PageSize, TotalCount = result.TotalCount,
+            Data = members.Select(m => new MemberDetailsDto(m.OrgUserId, m.OrgUser.FirstName, m.OrgUser.LastName, m.OrgUser.Email,
+                m.IsOwner, m.Status, roles.Where(r => r.UserId == m.OrgUserId).Select(r => r.RoleId).ToArray())).ToArray() };
+    }
+
+    public async Task ChangeStatusAsync(Guid organization, Guid user, Guid actor, OrganizationMembershipStatusEnum status)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+        var member = await _db.OrganizationMemberships.SingleOrDefaultAsync(m => m.OrganizationId == organization && m.OrgUserId == user && !m.IsDeleted);
+        if (member is null) throw new NotFoundException("MemberNotFound", "Membership not found.");
+        if (member.IsOwner) throw new BadRequestException("OwnerProtected", "The organization owner cannot be deactivated or removed.");
+        if (member.Status == status) return;
+        if (status == OrganizationMembershipStatusEnum.Active && member.Status != OrganizationMembershipStatusEnum.Suspended)
+            throw new BadRequestException("InvalidTransition", "Only a deactivated membership can be reactivated; removed members must be invited again.");
+        if (status == OrganizationMembershipStatusEnum.Suspended && member.Status != OrganizationMembershipStatusEnum.Active)
+            throw new BadRequestException("InvalidTransition", "Only active members can be deactivated.");
+        member.Status = status;
+        member.UpdatedAt = DateTime.UtcNow;
+        member.SuspendedAt = status == OrganizationMembershipStatusEnum.Active ? null : member.UpdatedAt;
+        if (status != OrganizationMembershipStatusEnum.Active)
+        {
+            await _db.Set<MembershipScopedGrant>().Where(g => g.OrganizationId == organization && g.UserId == user && g.RevokedAtUtc == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAtUtc, member.UpdatedAt));
+            // Reactivation restores membership only, never prior roles or direct permissions.
+            await _db.UserRoles.Where(r => r.OrganizationId == organization && r.UserId == user).ExecuteDeleteAsync();
+            await _db.UserPermissions.Where(p => p.OrganizationId == organization && p.UserId == user).ExecuteDeleteAsync();
+            _db.Add(new MembershipRevokedEvent { OrganizationId = organization, UserId = user, ActorId = actor, Status = status });
+        }
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+}

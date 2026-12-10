@@ -71,6 +71,60 @@ public class AuthServiceTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Login_OtpDisabled_CreatesSessionWithoutEmail_AfterOrganizationSelection(int count)
+    {
+        using var fixture = new Fixture { FailEmail = true };
+        fixture.Otp.RequireForLogin = false;
+        var user = await fixture.AddUser();
+        for (var i = 0; i < count; i++) await fixture.AddOrganization(user);
+        var request = LoginRequest();
+        var result = JsonSerializer.SerializeToElement(await fixture.Service.LoginAsync(request));
+        if (count > 1)
+        {
+            Assert.Equal(JsonValueKind.Array, result.ValueKind);
+            Assert.Empty(fixture.Db.Sessions);
+            request.OrganizationId = (await fixture.Db.Organizations.FirstAsync()).Id;
+            result = JsonSerializer.SerializeToElement(await fixture.Service.LoginAsync(request));
+        }
+        Assert.False(string.IsNullOrWhiteSpace(result.GetProperty("AccessToken").GetString()));
+        var session = Assert.Single(fixture.Db.Sessions);
+        Assert.Equal(user.Id, session.UserId);
+        Assert.Equal(count == 0 ? null : request.OrganizationId ?? (await fixture.Db.Organizations.SingleAsync()).Id, session.OrganizationId);
+        Assert.Empty(fixture.Db.Otps);
+        Assert.Null(fixture.Body);
+    }
+
+    [Fact]
+    public async Task Login_OtpDisabled_StillValidatesCredentialsAndOrganization_AndRecoverySkipsOtp()
+    {
+        using var fixture = new Fixture();
+        fixture.Otp.RequireForLogin = false;
+        var user = await fixture.AddUser(false);
+        await AssertError(AuthenticationErrorCodes.UserNotVerified, () => fixture.Service.LoginAsync(LoginRequest()));
+        user.VerifyAccount();
+        await fixture.Db.SaveChangesAsync();
+        var request = LoginRequest();
+        request.Password = "incorrect";
+        await AssertError(AuthenticationErrorCodes.WrongCredintials, () => fixture.Service.LoginAsync(request));
+        request = LoginRequest();
+        request.OrganizationId = Guid.NewGuid();
+        await Assert.ThrowsAsync<BadRequestException>(() => fixture.Service.LoginAsync(request));
+        Assert.Empty(fixture.Db.Sessions);
+        Assert.Empty(fixture.Db.Otps);
+        await fixture.Service.ForgetPasswordAsync(new() { Email = user.Email });
+        Assert.Empty(fixture.Db.Otps);
+        Assert.Null(fixture.Body);
+        await fixture.Service.ForgetPasswordAsync(new() {
+            Email = user.Email, Password = "New-password123!", ConfirmPassword = "New-password123!"
+        });
+        Assert.True(BCrypt.Net.BCrypt.Verify("New-password123!", user.PasswordHash));
+        Assert.Empty(fixture.Db.Otps);
+    }
+
+    [Theory]
     [InlineData("Strong-password1!", "other", AuthenticationErrorCodes.PasswordMissmatch)]
     [InlineData("weak", "weak", AuthenticationErrorCodes.WeakPassword)]
     public async Task Register_RejectsInvalidPasswords(string password, string confirmation, string code)
@@ -408,6 +462,7 @@ public class AuthServiceTests
         public TokenService Tokens { get; } = CreateTokens();
         public List<string> Events { get; } = [];
         public string? Body { get; private set; }
+        public OtpOptions Otp { get; } = new();
         public bool FailEmail { get; set; }
         public bool FailCommit { get; set; }
         public Fixture()
@@ -417,7 +472,7 @@ public class AuthServiceTests
         }
 
         public AuthService Service => new(new UserRepository(Db), this, new InvitationRepository(Db), this,
-            new SiteOptions(), Tokens, new OtpRepository(Db), new OrganizationRepository(Db),
+            new SiteOptions(), Tokens, new OtpService(new OtpRepository(Db), this, new SiteOptions(), Otp), new OrganizationRepository(Db),
             new TestSessionRepository(Db), new OrganizationMembershipRepository(Db), new SessionOptions(),
             new UserService(new UserRepository(Db), this, new InvitationRepository(Db), this, new SiteOptions()),
             new OrganizationInvitationService(new InvitationTokenGenerator(), new OrganizationMembershipRepository(Db),

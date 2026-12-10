@@ -25,6 +25,10 @@ public class AccessControlSeeder
 
         var definitions = new[]
         {
+            (Guid.Parse("90000000-0000-0000-0000-000000000011"), PermissionNames.MembersRemove, "Remove organization members"),
+            (Guid.Parse("90000000-0000-0000-0000-000000000010"), PermissionNames.MembersReactivate, "Reactivate organization members"),
+            (Guid.Parse("90000000-0000-0000-0000-000000000009"), PermissionNames.MembersDeactivate, "Deactivate organization members"),
+            (Guid.Parse("90000000-0000-0000-0000-000000000008"), PermissionNames.MembersRoleChange, "Change member roles"),
             (Guid.Parse("90000000-0000-0000-0000-000000000006"), PermissionNames.InvitationsManage, "Send, view, resend and cancel organization invitations"),
             (Guid.Parse("90000000-0000-0000-0000-000000000007"), PermissionNames.MembersRead, "View organization members for access management"),
             (Guid.Parse("90000000-0000-0000-0000-000000000001"), PermissionNames.RolesRead, "View organization roles and user role assignments"),
