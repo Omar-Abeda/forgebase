@@ -271,7 +271,7 @@ public sealed class AuthOrganizationTests
     private static async Task AssertProfile(AuthApiFixture fixture, string token, Organization organization, bool owner)
     {
         var profile = await ReadProfile(fixture, token);
-        Assert.Equal(new[] { "activeOrganization", "email", "firstName", "id", "isOwner", "lastName", "permissions" },
+        Assert.Equal(new[] { "activeOrganization", "email", "firstName", "id", "isAdmin", "lastName", "permissions" },
             profile.EnumerateObject().Select(p => p.Name).OrderBy(n => n));
         Assert.Equal(fixture.Main.Id, profile.GetProperty("id").GetGuid());
         Assert.Equal(fixture.Main.FirstName, profile.GetProperty("firstName").GetString());

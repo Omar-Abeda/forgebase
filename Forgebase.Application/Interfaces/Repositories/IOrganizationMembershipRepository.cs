@@ -4,6 +4,8 @@ using Forgebase.Domain.Entities;
 public interface IOrganizationMembershipRepository : IRepository<OrganizationMembership>
 {
 
+    Task<bool> IsAdminAsync(Guid userId, Guid organizationId);
+
     Task<IReadOnlyList<string>> GetEffectivePermissionsAsync(Guid userId, Guid organizationId);
 
     Task<List<UserOrganizationDto>> GetActiveOrganizationsByUserIdAsync(

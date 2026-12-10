@@ -24,11 +24,11 @@ public class EffectivePermissionsTests
         });
         var token = await f.Authenticate(f.A.Id);
         var owner = await (await f.Get("/api/auth/me", token)).Content.ReadFromJsonAsync<MeDto>();
-        Assert.True(owner!.IsOwner);
+        Assert.True(owner!.IsAdmin);
         Assert.Empty(owner.Permissions);
         Assert.Equal(HttpStatusCode.OK, (await f.Get("/guard-probe/future", token)).StatusCode);
         var member = await (await f.Get($"/api/auth/switch?organizationId={f.B.Id}", token)).Content.ReadFromJsonAsync<MeDto>();
-        Assert.False(member!.IsOwner);
+        Assert.False(member!.IsAdmin);
         Assert.Empty(member.Permissions);
         Assert.Equal(HttpStatusCode.Forbidden, (await f.Get("/guard-probe/future", token)).StatusCode);
     }
@@ -46,7 +46,7 @@ public class EffectivePermissionsTests
         });
         var token = await f.Authenticate(f.B.Id);
         var member = await (await f.Get("/api/auth/me", token)).Content.ReadFromJsonAsync<MeDto>();
-        Assert.False(member!.IsOwner);
+        Assert.False(member!.IsAdmin);
         Assert.Empty(member.Permissions);
         Assert.Equal(HttpStatusCode.Forbidden, (await f.Get("/guard-probe/permission", token)).StatusCode);
     }
@@ -67,15 +67,15 @@ public class EffectivePermissionsTests
         var token = await f.Authenticate(f.B.Id);
         var json = await (await f.Get("/api/auth/me", token)).Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(json.TryGetProperty("roles", out _));
-        Assert.False(json.GetProperty("isOwner").GetBoolean());
+        Assert.False(json.GetProperty("isAdmin").GetBoolean());
         Assert.False(json.GetProperty("activeOrganization").GetProperty("isOwner").GetBoolean());
         Assert.Equal(new[] { "invitations.manage", "roles.manage", "roles.read" }, json.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()));
         var owner = await (await f.Get($"/api/auth/switch?organizationId={f.A.Id}", token)).Content.ReadFromJsonAsync<MeDto>();
         Assert.True(owner!.ActiveOrganization!.IsOwner);
-        Assert.True(owner.IsOwner);
+        Assert.True(owner.IsAdmin);
         Assert.Empty(owner.Permissions);
         var member = await (await f.Get($"/api/auth/switch?organizationId={f.B.Id}", token)).Content.ReadFromJsonAsync<MeDto>();
-        Assert.False(member!.IsOwner);
+        Assert.False(member!.IsAdmin);
         Assert.DoesNotContain(PermissionNames.PermissionsAssign, member.Permissions);
         await f.Db(async db => {
             await db.UserPermissions.Where(p => p.OrganizationId == f.B.Id).ExecuteDeleteAsync();

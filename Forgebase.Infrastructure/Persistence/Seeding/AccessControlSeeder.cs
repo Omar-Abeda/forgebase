@@ -5,8 +5,9 @@ namespace Forgebase.Infrastructure.Persistence.Seeding;
 
 public class AccessControlSeeder
 {
+    // Keep the historical marker so startup never restores deliberately demoted admins.
     public const string OwnerBackfillName = "OrganizationOwnerRoleAssignments.v1";
-    public static readonly Guid OwnerRoleId = Guid.Parse("91000000-0000-0000-0000-000000000002");
+    public static readonly Guid AdminRoleId = Guid.Parse("91000000-0000-0000-0000-000000000002");
 
     private readonly ForgebaseDbContext _context;
 
@@ -41,14 +42,19 @@ public class AccessControlSeeder
             permissions.Add(permission);
         }
 
-        var owner = await _context.Roles.SingleOrDefaultAsync(r => r.OrganizationId == null && r.NormalizedName == "OWNER", cancellationToken);
+        var owner = await _context.Roles.SingleOrDefaultAsync(r => r.OrganizationId == null && r.NormalizedName == "ADMIN", cancellationToken)
+            ?? await _context.Roles.SingleOrDefaultAsync(r => r.OrganizationId == null && r.NormalizedName == "OWNER", cancellationToken);
         if (owner is null)
         {
-            owner = new Role { Id = OwnerRoleId, OrganizationId = null, Name = "Owner", NormalizedName = "OWNER", Description = "Organization owner" };
+            owner = new Role { Id = AdminRoleId, OrganizationId = null, Name = "Admin", NormalizedName = "ADMIN", Description = "Organization administrator" };
             _context.Roles.Add(owner);
         }
 
-        // Remove legacy grants: Owner access comes from membership.IsOwner, not permission links.
+        owner.Name = "Admin";
+        owner.NormalizedName = "ADMIN";
+        owner.Description = "Organization administrator";
+
+        // Admin access does not require individual permission links.
         var ownerPermissions = await _context.RolePermissions.Where(p => p.RoleId == owner.Id).ToListAsync(cancellationToken);
         _context.RolePermissions.RemoveRange(ownerPermissions);
 

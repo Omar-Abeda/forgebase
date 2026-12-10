@@ -19,22 +19,22 @@ public class RoleController : ControllerBase
     }
 
     [HttpGet("members")]
-    [Guard("Owner", PermissionNames.MembersRead)]
+    [Guard("Admin", PermissionNames.MembersRead)]
     public Task<IActionResult> Members([FromQuery] int page = 1, [FromQuery] int pageSize = 20) =>
         ExecuteAsync(async (userId, sessionId) => Ok(await _roleService.ListMembersAsync(userId, sessionId, page, pageSize)));
 
     [HttpGet]
-    [Guard("Owner", PermissionNames.RolesRead)]
+    [Guard("Admin", PermissionNames.RolesRead)]
     public Task<IActionResult> List([FromQuery] int page = 1, [FromQuery] int pageSize = 20) =>
         ExecuteAsync(async (userId, sessionId) => Ok(await _roleService.ListAsync(userId, sessionId, page, pageSize)));
 
     [HttpGet("{roleId:guid}")]
-    [Guard("Owner", PermissionNames.RolesRead)]
+    [Guard("Admin", PermissionNames.RolesRead)]
     public Task<IActionResult> Get(Guid roleId) =>
         ExecuteAsync(async (userId, sessionId) => Ok(await _roleService.GetAsync(userId, sessionId, roleId)));
 
     [HttpPost]
-    [Guard("Owner", PermissionNames.RolesManage)]
+    [Guard("Admin", PermissionNames.RolesManage)]
     public Task<IActionResult> Create([FromBody] SaveRoleDto request) => ExecuteAsync(async (userId, sessionId) =>
     {
         var role = await _roleService.CreateAsync(userId, sessionId, request);
@@ -42,12 +42,12 @@ public class RoleController : ControllerBase
     });
 
     [HttpPut("{roleId:guid}")]
-    [Guard("Owner", PermissionNames.RolesManage)]
+    [Guard("Admin", PermissionNames.RolesManage)]
     public Task<IActionResult> Update(Guid roleId, [FromBody] SaveRoleDto request) =>
         ExecuteAsync(async (userId, sessionId) => Ok(await _roleService.UpdateAsync(userId, sessionId, roleId, request)));
 
     [HttpDelete("{roleId:guid}")]
-    [Guard("Owner", PermissionNames.RolesManage)]
+    [Guard("Admin", PermissionNames.RolesManage)]
     public Task<IActionResult> Delete(Guid roleId) => ExecuteAsync(async (userId, sessionId) =>
     {
         await _roleService.DeleteAsync(userId, sessionId, roleId);
@@ -55,15 +55,31 @@ public class RoleController : ControllerBase
     });
 
     [HttpGet("users/{targetUserId:guid}")]
-    [Guard("Owner", PermissionNames.RolesRead)]
+    [Guard("Admin", PermissionNames.RolesRead)]
     public Task<IActionResult> GetUserRoles(Guid targetUserId) =>
         ExecuteAsync(async (userId, sessionId) => Ok(await _roleService.GetUserRolesAsync(userId, sessionId, targetUserId)));
 
     [HttpPut("users/{targetUserId:guid}")]
-    [Guard("Owner", PermissionNames.RolesAssign)]
+    [Guard("Admin", PermissionNames.RolesAssign)]
     public Task<IActionResult> Assign(Guid targetUserId, [FromBody] AssignRolesDto request) => ExecuteAsync(async (userId, sessionId) =>
     {
         await _roleService.AssignAsync(userId, sessionId, targetUserId, request);
+        return NoContent();
+    });
+
+    [HttpPost("users/{targetUserId:guid}/promote-admin")]
+    [Guard("Admin")]
+    public Task<IActionResult> PromoteAdmin(Guid targetUserId) => ExecuteAsync(async (userId, sessionId) =>
+    {
+        await _roleService.PromoteAdminAsync(userId, sessionId, targetUserId);
+        return NoContent();
+    });
+
+    [HttpPost("users/{targetUserId:guid}/demote-admin")]
+    [Guard("Admin")]
+    public Task<IActionResult> DemoteAdmin(Guid targetUserId) => ExecuteAsync(async (userId, sessionId) =>
+    {
+        await _roleService.DemoteAdminAsync(userId, sessionId, targetUserId);
         return NoContent();
     });
 

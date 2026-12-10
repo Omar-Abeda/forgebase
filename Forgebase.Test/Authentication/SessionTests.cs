@@ -245,7 +245,7 @@ public class SessionTests
             Issuer = "tests", Audience = "tests", SigningKeyBase64 = Convert.ToBase64String(new byte[32])
         }));
         // These session methods do not use registration, email, or unit-of-work dependencies.
-        public AuthService Service => new(null!, null!, null!, null!, null!, Tokens, null!, null!, Repository, null!, new SessionOptions(), null!, null!);
+        public AuthService Service => new(null!, null!, null!, null!, null!, Tokens, null!, null!, Repository, null!, new SessionOptions(), null!, null!, null!);
         public Fixture() => Repository = new(Db);
         public async Task<Session> AddSession(Guid? userId = null)
         {

@@ -20,7 +20,7 @@ public class RoleService : IRoleService
 
     public async Task<PageResult<OrganizationMemberDto>> ListMembersAsync(Guid userId, Guid sessionId, int page, int pageSize)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.MembersRead);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.MembersRead);
         var result = await _membershipRepository.PaginateDataAsync(new QueryParameters { Page = page, PageSize = pageSize },
             predicate: m => m.OrganizationId == organizationId && m.Status == OrganizationMembershipStatusEnum.Active && !m.OrgUser.IsDeleted,
             includes: m => m.OrgUser);
@@ -32,7 +32,7 @@ public class RoleService : IRoleService
 
     public async Task<PageResult<RoleDto>> ListAsync(Guid userId, Guid sessionId, int page, int pageSize)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.RolesRead);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesRead);
         var result = await _roleRepository.PaginateDataAsync(new QueryParameters
         {
             Page = page,
@@ -52,13 +52,13 @@ public class RoleService : IRoleService
 
     public async Task<RoleDto> GetAsync(Guid userId, Guid sessionId, Guid roleId)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.RolesRead);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesRead);
         return Map(await GetRoleAsync(organizationId, roleId));
     }
 
     public async Task<RoleDto> CreateAsync(Guid userId, Guid sessionId, SaveRoleDto request)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.RolesManage);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesManage);
         var (name, permissionIds) = await ValidateAsync(organizationId, request);
         var role = new Role {
             OrganizationId = organizationId, Name = name, NormalizedName = name.ToUpperInvariant(), Description = request.Description?.Trim(),
@@ -70,7 +70,7 @@ public class RoleService : IRoleService
 
     public async Task<RoleDto> UpdateAsync(Guid userId, Guid sessionId, Guid roleId, SaveRoleDto request)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.RolesManage);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesManage);
         var role = await GetRoleAsync(organizationId, roleId);
         EnsureEditable(role);
         var (name, permissionIds) = await ValidateAsync(organizationId, request, roleId);
@@ -84,7 +84,7 @@ public class RoleService : IRoleService
 
     public async Task DeleteAsync(Guid userId, Guid sessionId, Guid roleId)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.RolesManage);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesManage);
         var role = await GetRoleAsync(organizationId, roleId);
         EnsureEditable(role);
         role.IsDeleted = true;
@@ -94,14 +94,14 @@ public class RoleService : IRoleService
 
     public async Task<IReadOnlyList<Guid>> GetUserRolesAsync(Guid userId, Guid sessionId, Guid targetUserId)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.RolesRead);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesRead);
         await EnsureMemberAsync(organizationId, targetUserId);
         return await _roleRepository.GetUserRolesAsync(organizationId, targetUserId);
     }
 
     public async Task AssignAsync(Guid userId, Guid sessionId, Guid targetUserId, AssignRolesDto request)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.RolesAssign);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesAssign);
         await EnsureMemberAsync(organizationId, targetUserId);
         var ids = request.RoleIds.Distinct().ToArray();
         if (!await _roleRepository.AllExistAsync(organizationId, ids))
@@ -109,16 +109,31 @@ public class RoleService : IRoleService
         foreach (var id in ids)
         {
             var role = await GetRoleAsync(organizationId, id);
-            if (role.NormalizedName == "OWNER") throw new BadRequestException("ReservedRole", "Organization ownership cannot be assigned as a role.");
+            if (role.NormalizedName == "ADMIN") throw new BadRequestException("ReservedRole", "Use the admin promotion endpoint to assign the Admin role.");
         }
         await _roleRepository.AssignAsync(organizationId, targetUserId, ids);
+    }
+
+    public Task PromoteAdminAsync(Guid userId, Guid sessionId, Guid targetUserId) =>
+        SetAdminAsync(userId, sessionId, targetUserId, true);
+
+    public Task DemoteAdminAsync(Guid userId, Guid sessionId, Guid targetUserId) =>
+        SetAdminAsync(userId, sessionId, targetUserId, false);
+
+    private async Task SetAdminAsync(Guid userId, Guid sessionId, Guid targetUserId, bool isAdmin)
+    {
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", null);
+        var membership = await _membershipRepository.GetMembershipAsync(userId, organizationId);
+        if (membership?.IsOwner != true) throw new ForbiddenException();
+        await EnsureMemberAsync(organizationId, targetUserId);
+        await _roleRepository.SetAdminAsync(organizationId, targetUserId, isAdmin);
     }
 
     private async Task<(string Name, Guid[] PermissionIds)> ValidateAsync(Guid organizationId, SaveRoleDto request, Guid? exceptId = null)
     {
         var name = request.Name.Trim();
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || name.Equals("Owner", StringComparison.OrdinalIgnoreCase))
-            throw new BadRequestException("InvalidRoleName", "Choose a non-empty role name other than the reserved Owner role.");
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || name.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            throw new BadRequestException("InvalidRoleName", "Choose a non-empty role name other than the reserved Admin role.");
         if (await _roleRepository.NameExistsAsync(organizationId, name.ToUpperInvariant(), exceptId))
             throw new BadRequestException("RoleNameExists", "This role name is already reserved or in use.");
         var ids = request.PermissionIds.Distinct().ToArray();

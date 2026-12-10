@@ -11,14 +11,14 @@ namespace Forgebase.Test.Services;
 public class OrganizationInvitationServiceTests
 {
     [Fact]
-    public async Task List_OnlyActiveOwnerCanReadOrganizationInvitations()
+    public async Task List_OnlyActiveAdminCanReadOrganizationInvitations()
     {
         using var fixture = new Fixture();
         await fixture.AddInvitation();
         var page = await fixture.Service.ListAsync(fixture.OrganizationId, fixture.UserId, 1, 10);
         Assert.Single(page.Data);
         var membership = await fixture.Db.Set<OrganizationMembership>().SingleAsync();
-        membership.IsOwner = false;
+        fixture.Db.UserRoles.RemoveRange(fixture.Db.UserRoles);
         await fixture.Db.SaveChangesAsync();
         var denied = await Assert.ThrowsAsync<BadRequestException>(() =>
             fixture.Service.ListAsync(fixture.OrganizationId, fixture.UserId, 1, 10));
@@ -93,12 +93,12 @@ public class OrganizationInvitationServiceTests
     }
 
     [Fact]
-    public async Task Reinvite_RejectsNonOwner()
+    public async Task Reinvite_RejectsNonAdmin()
     {
         using var fixture = new Fixture();
         var invitation = await fixture.AddInvitation();
         var membership = await fixture.Db.Set<OrganizationMembership>().SingleAsync();
-        membership.IsOwner = false;
+        fixture.Db.UserRoles.RemoveRange(fixture.Db.UserRoles);
         await fixture.Db.SaveChangesAsync();
         await AssertRejected(fixture, invitation, InvitationsErrorCodes.NotPermittedToSendInvites);
     }
@@ -190,12 +190,12 @@ public class OrganizationInvitationServiceTests
     [InlineData(true, true, OrganizationMembershipStatusEnum.Active)]
     [InlineData(true, false, OrganizationMembershipStatusEnum.Suspended)]
     [InlineData(true, false, OrganizationMembershipStatusEnum.Pending)]
-    public async Task Manage_RequiresActiveOwner(bool owner, bool deleted, OrganizationMembershipStatusEnum status)
+    public async Task Manage_RequiresActiveAdmin(bool owner, bool deleted, OrganizationMembershipStatusEnum status)
     {
         using var fixture = new Fixture();
         var invitation = await fixture.AddInvitation();
         var membership = await fixture.Db.Set<OrganizationMembership>().SingleAsync();
-        membership.IsOwner = owner;
+        if (!owner) fixture.Db.UserRoles.RemoveRange(fixture.Db.UserRoles);
         membership.IsDeleted = deleted;
         membership.Status = status;
         await fixture.Db.SaveChangesAsync();
@@ -257,6 +257,9 @@ public class OrganizationInvitationServiceTests
                 Id = Guid.NewGuid(), OrganizationId = OrganizationId, OrgUserId = UserId,
                 IsOwner = true, Status = OrganizationMembershipStatusEnum.Active
             });
+            var admin = new Role { Name = "Admin", NormalizedName = "ADMIN" };
+            Db.Roles.Add(admin);
+            Db.UserRoles.Add(new UserRole { UserId = UserId, OrganizationId = OrganizationId, RoleId = admin.Id });
             Db.SaveChanges();
             Service = new OrganizationInvitationService(new InvitationTokenGenerator(),
                 new OrganizationMembershipRepository(Db), new OrganizationInvitationRepository(Db),

@@ -2,6 +2,8 @@ using Forgebase.Application.Common.Queries;
 
 public interface IRoleService
 {
+    Task PromoteAdminAsync(Guid userId, Guid sessionId, Guid targetUserId);
+    Task DemoteAdminAsync(Guid userId, Guid sessionId, Guid targetUserId);
     Task<PageResult<OrganizationMemberDto>> ListMembersAsync(Guid userId, Guid sessionId, int page, int pageSize);
     Task<PageResult<RoleDto>> ListAsync(Guid userId, Guid sessionId, int page, int pageSize);
     Task<RoleDto> GetAsync(Guid userId, Guid sessionId, Guid roleId);

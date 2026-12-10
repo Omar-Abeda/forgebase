@@ -18,7 +18,7 @@ public class PermissionService : IPermissionService
 
     public async Task<PageResult<PermissionDto>> ListAsync(Guid userId, Guid sessionId, int page, int pageSize)
     {
-        await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.PermissionsRead);
+        await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.PermissionsRead);
         var result = await _permissionRepository.PaginateDataAsync(new QueryParameters
         {
             Page = page,
@@ -37,14 +37,14 @@ public class PermissionService : IPermissionService
 
     public async Task<IReadOnlyList<Guid>> GetUserPermissionsAsync(Guid userId, Guid sessionId, Guid targetUserId)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.PermissionsRead);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.PermissionsRead);
         await EnsureMemberAsync(organizationId, targetUserId);
         return await _permissionRepository.GetUserPermissionsAsync(organizationId, targetUserId);
     }
 
     public async Task AssignAsync(Guid userId, Guid sessionId, Guid targetUserId, AssignPermissionsDto request)
     {
-        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Owner", PermissionNames.PermissionsAssign);
+        var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.PermissionsAssign);
         await EnsureMemberAsync(organizationId, targetUserId);
         var ids = request.PermissionIds.Distinct().ToArray();
         if (!await _permissionRepository.AllExistAsync(ids))

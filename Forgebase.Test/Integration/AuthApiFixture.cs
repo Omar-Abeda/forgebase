@@ -83,6 +83,7 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
             db.Add(suspended);
             db.Add(Membership(Other, Unrelated, true));
             await db.SaveChangesAsync();
+            await new Forgebase.Infrastructure.Persistence.Seeding.AccessControlSeeder(db).SeedAsync();
         });
     }
 

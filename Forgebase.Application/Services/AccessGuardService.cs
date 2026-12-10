@@ -47,8 +47,8 @@ public class AccessGuardService : IAccessGuardService
             || membership.IsDeleted || membership.Status != OrganizationMembershipStatusEnum.Active)
             throw new ForbiddenException();
 
-        // Ownership grants all access within this active organization, without permission rows.
-        if (membership.IsOwner) return organizationId;
+        // Admin access is scoped to the active organization.
+        if (await _roleRepository.HasRoleAsync(organizationId, userId, "ADMIN", cancellationToken)) return organizationId;
 
         if (!string.IsNullOrWhiteSpace(role))
         {

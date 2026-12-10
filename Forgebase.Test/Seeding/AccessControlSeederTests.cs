@@ -13,7 +13,7 @@ namespace Forgebase.Test.Seeding;
 public class AccessControlSeederTests
 {
     [Fact]
-    public async Task Startup_SeedsDefinitionsAndOwnerWithoutPermissionLinks_WithoutDuplicates()
+    public async Task Startup_SeedsDefinitionsAndAdminWithoutPermissionLinks_WithoutDuplicates()
     {
         await using var connection = await Database();
         await using (var db = Context(connection))
@@ -34,7 +34,7 @@ public class AccessControlSeederTests
         }
         await using var saved = Context(connection);
         Assert.Equal(7, await saved.Permissions.CountAsync());
-        var owner = await saved.Roles.SingleAsync(r => r.NormalizedName == "OWNER");
+        var owner = await saved.Roles.SingleAsync(r => r.NormalizedName == "ADMIN");
         Assert.Null(owner.OrganizationId);
         Assert.Equal(0, await saved.RolePermissions.CountAsync(p => p.RoleId == owner.Id && p.OrganizationId == null));
         Assert.Single(await saved.Set<SeedHistory>().ToListAsync());
@@ -65,7 +65,7 @@ public class AccessControlSeederTests
         {
             var roles = await db.UserRoles.ToListAsync();
             Assert.Equal(2, roles.Count);
-            Assert.All(roles, role => { Assert.Equal(user.Id, role.UserId); Assert.Equal(AccessControlSeeder.OwnerRoleId, role.RoleId); });
+            Assert.All(roles, role => { Assert.Equal(user.Id, role.UserId); Assert.Equal(AccessControlSeeder.AdminRoleId, role.RoleId); });
             Assert.Contains(roles, role => role.OrganizationId == a.Id);
             Assert.Contains(roles, role => role.OrganizationId == b.Id);
             // Deliberately remove a link and add a later owner. Neither should retrigger the historical backfill.
@@ -90,14 +90,14 @@ public class AccessControlSeederTests
             await db.RolePermissions.Where(p => p.PermissionId == permission.Id).ExecuteDeleteAsync();
             db.Permissions.Remove(permission);
             await db.SaveChangesAsync();
-            db.RolePermissions.Add(new RolePermission { RoleId = AccessControlSeeder.OwnerRoleId,
+            db.RolePermissions.Add(new RolePermission { RoleId = AccessControlSeeder.AdminRoleId,
                 PermissionId = await db.Permissions.Where(p => p.Name == PermissionNames.RolesRead).Select(p => p.Id).SingleAsync() });
             await db.SaveChangesAsync();
         }
         await Seed(connection);
         await using var saved = Context(connection);
         Assert.Equal(7, await saved.Permissions.CountAsync());
-        Assert.Equal(0, await saved.RolePermissions.CountAsync(p => p.RoleId == AccessControlSeeder.OwnerRoleId));
+        Assert.Equal(0, await saved.RolePermissions.CountAsync(p => p.RoleId == AccessControlSeeder.AdminRoleId));
         Assert.Single(await saved.Set<SeedHistory>().ToListAsync());
     }
 
@@ -121,7 +121,8 @@ public class AccessControlSeederTests
         await Seed(connection);
         await using var saved = Context(connection);
         Assert.Single(await saved.UserRoles.ToListAsync());
-        Assert.Equal(ownerId, (await saved.Roles.SingleAsync(r => r.NormalizedName == "OWNER")).Id);
+        Assert.Equal(ownerId, (await saved.Roles.SingleAsync(r => r.NormalizedName == "ADMIN")).Id);
+        Assert.False(await saved.Roles.AnyAsync(r => r.NormalizedName == "OWNER"));
     }
 
     [Fact]
@@ -135,12 +136,12 @@ public class AccessControlSeederTests
         await using (var db = Context(connection))
         {
             Assert.Empty(await db.Set<SeedHistory>().ToArrayAsync());
-            Assert.False(await db.Roles.AnyAsync(r => r.NormalizedName == "OWNER"));
+            Assert.False(await db.Roles.AnyAsync(r => r.NormalizedName == "ADMIN"));
         }
         await Seed(connection);
         await using var saved = Context(connection);
         Assert.Single(await saved.Set<SeedHistory>().ToArrayAsync());
-        Assert.True(await saved.Roles.AnyAsync(r => r.NormalizedName == "OWNER"));
+        Assert.True(await saved.Roles.AnyAsync(r => r.NormalizedName == "ADMIN"));
     }
 
     private static async Task<SqliteConnection> Database()

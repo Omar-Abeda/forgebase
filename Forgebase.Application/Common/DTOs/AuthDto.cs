@@ -96,7 +96,7 @@ public sealed record UserOrganizationDto(Guid Id, string Name, bool IsOwner);
 
 public class MeDto
 {
-    public bool IsOwner { get; set; }
+    public bool IsAdmin { get; set; }
     public IReadOnlyList<string> Permissions { get; set; } = Array.Empty<string>();
     public Guid Id { get; set; }
     public required string FirstName { get; set; }

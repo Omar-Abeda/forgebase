@@ -17,6 +17,10 @@ public class OrganizationMembershipRepository : Repository<OrganizationMembershi
     }
 
 
+    public Task<bool> IsAdminAsync(Guid userId, Guid organizationId) =>
+        _context.UserRoles.AnyAsync(r => r.UserId == userId && r.OrganizationId == organizationId
+            && !r.Role.IsDeleted && r.Role.OrganizationId == null && r.Role.NormalizedName == "ADMIN");
+
     public async Task<IReadOnlyList<string>> GetEffectivePermissionsAsync(Guid userId, Guid organizationId)
     {
         var membership = await _context.OrganizationMemberships.AsNoTracking()
@@ -27,7 +31,7 @@ public class OrganizationMembershipRepository : Repository<OrganizationMembershi
         var direct = _context.UserPermissions.Where(p => p.UserId == userId && p.OrganizationId == organizationId && !p.Permission.IsDeleted)
             .Select(p => p.Permission.Name);
         var inherited = _context.UserRoles.Where(r => r.UserId == userId && r.OrganizationId == organizationId
-                && !r.Role.IsDeleted && !(r.Role.OrganizationId == null && r.Role.NormalizedName == "OWNER")
+                && !r.Role.IsDeleted && !(r.Role.OrganizationId == null && (r.Role.NormalizedName == "OWNER" || r.Role.NormalizedName == "ADMIN"))
                 && (r.Role.OrganizationId == organizationId || r.Role.OrganizationId == null))
             .SelectMany(r => r.Role.RolePermissions.Where(p => p.OrganizationId == r.Role.OrganizationId && !p.Permission.IsDeleted)
                 .Select(p => p.Permission.Name));

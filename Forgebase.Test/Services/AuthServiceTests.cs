@@ -47,6 +47,7 @@ public class AuthServiceTests
         Assert.Equal(user.Id, membership.OrgUserId);
         Assert.Equal(organization.Id, membership.OrganizationId);
         Assert.True(membership.IsOwner);
+        Assert.True(await new OrganizationMembershipRepository(fixture.Db).IsAdminAsync(membership.OrgUserId, membership.OrganizationId));
         Assert.Equal(OrganizationMembershipStatusEnum.Active, membership.Status);
         Assert.Same(membership, Assert.Single(user.OrganizationMemberships));
         Assert.Same(membership, Assert.Single(organization.OrganizationMemberships));
@@ -409,13 +410,19 @@ public class AuthServiceTests
         public string? Body { get; private set; }
         public bool FailEmail { get; set; }
         public bool FailCommit { get; set; }
+        public Fixture()
+        {
+            Db.Roles.Add(new Role { Name = "Admin", NormalizedName = "ADMIN" });
+            Db.SaveChanges();
+        }
+
         public AuthService Service => new(new UserRepository(Db), this, new InvitationRepository(Db), this,
             new SiteOptions(), Tokens, new OtpRepository(Db), new OrganizationRepository(Db),
             new TestSessionRepository(Db), new OrganizationMembershipRepository(Db), new SessionOptions(),
             new UserService(new UserRepository(Db), this, new InvitationRepository(Db), this, new SiteOptions()),
             new OrganizationInvitationService(new InvitationTokenGenerator(), new OrganizationMembershipRepository(Db),
                 new OrganizationInvitationRepository(Db), new OrganizationRepository(Db), this, new SiteOptions(),
-                new InvitationOptions(), new UserRepository(Db), this));
+                new InvitationOptions(), new UserRepository(Db), this), new RoleRepository(Db));
         public async Task<User> AddUser(bool verified = true)
         {
             var user = new User("test@example.com", BCrypt.Net.BCrypt.HashPassword(Password), verified, "Test", "User");

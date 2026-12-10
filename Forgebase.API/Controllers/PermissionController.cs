@@ -19,17 +19,17 @@ public class PermissionController : ControllerBase
     }
 
     [HttpGet]
-    [Guard("Owner", PermissionNames.PermissionsRead)]
+    [Guard("Admin", PermissionNames.PermissionsRead)]
     public Task<IActionResult> List([FromQuery] int page = 1, [FromQuery] int pageSize = 20) =>
         ExecuteAsync(async (userId, sessionId) => Ok(await _permissionService.ListAsync(userId, sessionId, page, pageSize)));
 
     [HttpGet("users/{targetUserId:guid}")]
-    [Guard("Owner", PermissionNames.PermissionsRead)]
+    [Guard("Admin", PermissionNames.PermissionsRead)]
     public Task<IActionResult> GetUserPermissions(Guid targetUserId) =>
         ExecuteAsync(async (userId, sessionId) => Ok(await _permissionService.GetUserPermissionsAsync(userId, sessionId, targetUserId)));
 
     [HttpPut("users/{targetUserId:guid}")]
-    [Guard("Owner", PermissionNames.PermissionsAssign)]
+    [Guard("Admin", PermissionNames.PermissionsAssign)]
     public Task<IActionResult> Assign(Guid targetUserId, [FromBody] AssignPermissionsDto request) => ExecuteAsync(async (userId, sessionId) =>
     {
         await _permissionService.AssignAsync(userId, sessionId, targetUserId, request);

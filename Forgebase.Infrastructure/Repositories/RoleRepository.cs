@@ -12,6 +12,17 @@ public class RoleRepository : Repository<Role>, IRoleRepository
         _context = context;
     }
 
+    public async Task SetAdminAsync(Guid organizationId, Guid userId, bool isAdmin)
+    {
+        var role = await _context.Roles.SingleAsync(r => r.OrganizationId == null && r.NormalizedName == "ADMIN" && !r.IsDeleted);
+        var assignment = await _context.UserRoles.SingleOrDefaultAsync(r => r.OrganizationId == organizationId && r.UserId == userId && r.RoleId == role.Id);
+        if (isAdmin && assignment is null)
+            _context.UserRoles.Add(new UserRole { OrganizationId = organizationId, UserId = userId, RoleId = role.Id });
+        else if (!isAdmin && assignment is not null)
+            _context.UserRoles.Remove(assignment);
+        await _context.SaveChangesAsync();
+    }
+
     public Task<Role?> GetInOrganizationAsync(Guid organizationId, Guid roleId) =>
         _context.Roles.Include(r => r.RolePermissions).SingleOrDefaultAsync(r => r.Id == roleId && (r.OrganizationId == organizationId || r.OrganizationId == null) && !r.IsDeleted);
 
@@ -39,8 +50,8 @@ public class RoleRepository : Repository<Role>, IRoleRepository
     public async Task AssignAsync(Guid organizationId, Guid userId, IReadOnlyCollection<Guid> roleIds)
     {
         var existing = await _context.UserRoles.Where(x => x.OrganizationId == organizationId && x.UserId == userId).ToListAsync();
-        var ownerIds = await _context.Roles.Where(r => r.OrganizationId == null && r.NormalizedName == "OWNER").Select(r => r.Id).ToListAsync();
-        _context.UserRoles.RemoveRange(existing.Where(x => !roleIds.Contains(x.RoleId) && !ownerIds.Contains(x.RoleId)));
+        var adminIds = await _context.Roles.Where(r => r.OrganizationId == null && r.NormalizedName == "ADMIN").Select(r => r.Id).ToListAsync();
+        _context.UserRoles.RemoveRange(existing.Where(x => !roleIds.Contains(x.RoleId) && !adminIds.Contains(x.RoleId)));
         var current = existing.Select(x => x.RoleId).ToHashSet();
         _context.UserRoles.AddRange(roleIds.Where(id => !current.Contains(id)).Select(id => new UserRole {
             OrganizationId = organizationId, UserId = userId, RoleId = id }));
@@ -49,9 +60,9 @@ public class RoleRepository : Repository<Role>, IRoleRepository
 
     public Task<bool> HasRoleAsync(Guid organizationId, Guid userId, string normalizedRole, CancellationToken cancellationToken = default) =>
         _context.UserRoles.AnyAsync(x => x.OrganizationId == organizationId && x.UserId == userId && !x.Role.IsDeleted && (x.Role.OrganizationId == organizationId || x.Role.OrganizationId == null)
-            && x.Role.NormalizedName == normalizedRole, cancellationToken);
+            && x.Role.NormalizedName == normalizedRole && (normalizedRole != "ADMIN" || x.Role.OrganizationId == null), cancellationToken);
 
     public Task<bool> HasPermissionAsync(Guid organizationId, Guid userId, string permission, CancellationToken cancellationToken = default) =>
-        _context.UserRoles.AnyAsync(x => x.OrganizationId == organizationId && x.UserId == userId && !x.Role.IsDeleted && !(x.Role.OrganizationId == null && x.Role.NormalizedName == "OWNER") && (x.Role.OrganizationId == organizationId || x.Role.OrganizationId == null)
+        _context.UserRoles.AnyAsync(x => x.OrganizationId == organizationId && x.UserId == userId && !x.Role.IsDeleted && !(x.Role.OrganizationId == null && (x.Role.NormalizedName == "ADMIN" || x.Role.NormalizedName == "OWNER")) && (x.Role.OrganizationId == organizationId || x.Role.OrganizationId == null)
             && x.Role.RolePermissions.Any(p => p.OrganizationId == x.Role.OrganizationId && !p.Permission.IsDeleted && p.Permission.Name == permission), cancellationToken);
 }

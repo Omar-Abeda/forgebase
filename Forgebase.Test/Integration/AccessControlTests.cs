@@ -41,7 +41,7 @@ public class AccessControlTests
         Assert.Equal(HttpStatusCode.Forbidden, (await f.Get("/guard-probe/empty", token)).StatusCode);
         // The same JWT sees the new session organization. Use a non-owner membership to verify isolation.
         await f.Db(async db => {
-            (await db.OrganizationMemberships.SingleAsync(m => m.OrganizationId == f.A.Id && m.OrgUserId == f.Main.Id)).IsOwner = false;
+            await db.UserRoles.Where(r => r.OrganizationId == f.A.Id && r.UserId == f.Main.Id).ExecuteDeleteAsync();
             await db.SaveChangesAsync();
         });
         Assert.Equal(HttpStatusCode.OK, (await f.Get($"/api/auth/switch?organizationId={f.A.Id}", token)).StatusCode);
@@ -95,9 +95,9 @@ public class AccessControlTests
         Assert.Single(role.PermissionIds);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(f, HttpMethod.Post, "/api/roles", token, new SaveRoleDto { Name = " editor " })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await Send(f, HttpMethod.Post, "/api/roles", token, new SaveRoleDto { Name = "Invalid", PermissionIds = [Guid.NewGuid()] })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(f, HttpMethod.Post, "/api/roles", token, new SaveRoleDto { Name = "Owner" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(f, HttpMethod.Post, "/api/roles", token, new SaveRoleDto { Name = "Admin" })).StatusCode);
         var list = await (await f.Get("/api/roles?pageSize=1", token)).Content.ReadFromJsonAsync<PageResult<RoleDto>>();
-        Assert.Equal(2, list!.TotalCount);
+        Assert.Equal(3, list!.TotalCount);
         Assert.Single(list.Data);
         Assert.Equal(HttpStatusCode.OK, (await Send(f, HttpMethod.Put, $"/api/roles/{role.Id}", token, new SaveRoleDto { Name = "Renamed", PermissionIds = [] })).StatusCode);
         var updated = await (await f.Get($"/api/roles/{role.Id}", token)).Content.ReadFromJsonAsync<RoleDto>();

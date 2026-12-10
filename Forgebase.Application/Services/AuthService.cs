@@ -14,6 +14,7 @@ public class AuthService : IAuthService
     private readonly IInvitationRepository _invitationRepository;
     private readonly IUserRepository _userRepository;
     private readonly IUserService _userService;
+    private readonly IRoleRepository _roleRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailSender _emailSender;
     private readonly SiteOptions _siteOptions;
@@ -36,8 +37,9 @@ public class AuthService : IAuthService
       IOrganizationMembershipRepository organizationMembershipRepository,
       SessionOptions sessionOptions,
       IUserService userService,
-      IOrrganizationInvitationService organizationInvitationService)
+      IOrrganizationInvitationService organizationInvitationService, IRoleRepository roleRepository)
     {
+        _roleRepository = roleRepository;
         _organizationInvitationService = organizationInvitationService;
         _userService = userService;
         _sessionRepository = sessionRepository;
@@ -175,6 +177,7 @@ public class AuthService : IAuthService
             };
 
             await _organizationMembershipRepository.AddAsync(membership);
+            await _roleRepository.SetAdminAsync(organization.Id, user.Id, true);
 
             await _unitOfWork.CommitAsync();
         }
@@ -482,7 +485,7 @@ public class AuthService : IAuthService
             FirstName = user.FirstName,
             LastName = user.LastName,
             Email = user.Email,
-            IsOwner = activeOrganization?.IsOwner == true,
+            IsAdmin = activeOrganization is not null && await _organizationMembershipRepository.IsAdminAsync(userId, activeOrganization.Id),
             Permissions = activeOrganization is null ? Array.Empty<string>()
                 : await _organizationMembershipRepository.GetEffectivePermissionsAsync(userId, activeOrganization.Id),
             ActiveOrganization = activeOrganization
@@ -529,7 +532,7 @@ public class AuthService : IAuthService
             FirstName = user.FirstName,
             LastName = user.LastName,
             Email = user.Email,
-            IsOwner = organization.IsOwner,
+            IsAdmin = await _organizationMembershipRepository.IsAdminAsync(userId, organization.Id),
             Permissions = await _organizationMembershipRepository.GetEffectivePermissionsAsync(userId, organization.Id),
             ActiveOrganization = organization
         };

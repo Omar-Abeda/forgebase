@@ -183,7 +183,7 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
         if (membership.IsDeleted || membership.Status != OrganizationMembershipStatusEnum.Active)
             throw new BadRequestException(InvitationsErrorCodes.NotPermittedToSendInvites, "Invitation access is required");
         var permissions = await _organizationMembershipRepository.GetEffectivePermissionsAsync(userId, organizationId);
-        if (!membership.IsOwner && !permissions.Contains(PermissionNames.InvitationsManage))
+        if (!await _organizationMembershipRepository.IsAdminAsync(userId, organizationId) && !permissions.Contains(PermissionNames.InvitationsManage))
             throw new BadRequestException(InvitationsErrorCodes.NotPermittedToSendInvites, "Invitation access is required");
     }
 

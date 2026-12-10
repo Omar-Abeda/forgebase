@@ -3,6 +3,7 @@ using Forgebase.Domain.Entities;
 
 public interface IRoleRepository : IRepository<Role>
 {
+    Task SetAdminAsync(Guid organizationId, Guid userId, bool isAdmin);
     Task<Role?> GetInOrganizationAsync(Guid organizationId, Guid roleId);
     Task<bool> NameExistsAsync(Guid organizationId, string normalizedName, Guid? exceptId = null);
     Task<bool> AllExistAsync(Guid organizationId, IReadOnlyCollection<Guid> roleIds);
