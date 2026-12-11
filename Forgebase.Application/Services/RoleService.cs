@@ -125,6 +125,8 @@ public class RoleService : IRoleService
         var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", null);
         var membership = await _membershipRepository.GetMembershipAsync(userId, organizationId);
         if (membership?.IsOwner != true) throw new ForbiddenException();
+        if (!isAdmin && userId == targetUserId)
+            throw new BadRequestException("SelfDemotionNotAllowed", "You cannot remove your own admin access.");
         await EnsureMemberAsync(organizationId, targetUserId);
         await _roleRepository.SetAdminAsync(organizationId, targetUserId, isAdmin);
     }

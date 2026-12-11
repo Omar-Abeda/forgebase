@@ -295,6 +295,16 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
                 Status = OrganizationMembershipStatusEnum.Active
             });
         }
+        else if (!membership.IsDeleted && membership.Status == OrganizationMembershipStatusEnum.Removed)
+        {
+            if (membership.SuspendedAt is null || invitation.CreatedAt <= membership.SuspendedAt)
+                throw new BadRequestException(InvitationsErrorCodes.MembershipUnavailable,
+                    "A new invitation issued after removal is required.");
+            membership.Status = OrganizationMembershipStatusEnum.Active;
+            membership.SuspendedAt = null;
+            membership.UpdatedAt = DateTime.UtcNow;
+            await _organizationMembershipRepository.UpdateAsync(membership);
+        }
         else if (membership.IsDeleted || membership.Status != OrganizationMembershipStatusEnum.Active)
         {
             throw new BadRequestException(InvitationsErrorCodes.MembershipUnavailable,

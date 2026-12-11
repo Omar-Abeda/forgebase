@@ -33,6 +33,19 @@ public class ForgebaseDbContext : DbContext
             entity.Property(s => s.Name).HasMaxLength(200);
             entity.Property(s => s.CompletedAtUtc).IsRequired();
         });
+        builder.Entity<MembershipRevokedEvent>(e => {
+            e.ToTable("membershipRevokedOutbox");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.LastError).HasMaxLength(200);
+            e.HasIndex(x => new { x.DeliveredAtUtc, x.NextAttemptAtUtc });
+        });
+        builder.Entity<MembershipScopedGrant>(e => {
+            e.ToTable("membershipScopedGrant");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.OrganizationId, x.UserId, x.Scope, x.ResourceId }).IsUnique();
+            e.HasOne<OrganizationMembership>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.UserId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.OrgUserId }).OnDelete(DeleteBehavior.Restrict);
+        });
         ConfigureAccessControl(builder);
         builder.Entity<Session>(entity =>
         {
@@ -201,6 +214,10 @@ public class ForgebaseDbContext : DbContext
             entity.HasIndex(p => p.Name).IsUnique();
             var created = new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc);
             entity.HasData(
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000011"), Name = PermissionNames.MembersRemove, Description = "Remove organization members", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000010"), Name = PermissionNames.MembersReactivate, Description = "Reactivate organization members", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000009"), Name = PermissionNames.MembersDeactivate, Description = "Deactivate organization members", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000008"), Name = PermissionNames.MembersRoleChange, Description = "Change member roles", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000006"), Name = PermissionNames.InvitationsManage, Description = "Send, view, resend and cancel organization invitations", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000007"), Name = PermissionNames.MembersRead, Description = "View organization members for access management", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000001"), Name = PermissionNames.RolesRead, Description = "View organization roles and user role assignments", CreatedAt = created },

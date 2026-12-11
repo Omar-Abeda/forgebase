@@ -19,12 +19,12 @@ public class OrganizationInvitationListingTests
         var rows = Enumerable.Range(0, 5).Select(index => new OrganizationInvitation
         {
             Id = Guid.NewGuid(), OrganizationId = organization, Email = $"person{index}@example.test",
-            TokenHash = "secret-hash", CreatedAt = now, LastSentAtUtc = now,
+            TokenHash = $"secret-hash-{index}", CreatedAt = now, LastSentAtUtc = now,
             ExpiresAtUtc = index == 0 ? now.AddMinutes(-1) : now.AddDays(1)
         }).ToArray();
         db.AddRange(rows);
         db.Add(new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = Guid.NewGuid(), Email = "other@example.test", TokenHash = "private" });
-        db.Add(new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = organization, Email = "deleted@example.test", TokenHash = "private", IsDeleted = true });
+        db.Add(new OrganizationInvitation { Id = Guid.NewGuid(), OrganizationId = organization, Email = "deleted@example.test", TokenHash = "private-deleted", IsDeleted = true });
         await db.SaveChangesAsync();
         var repository = new OrganizationInvitationRepository(db);
         var first = await repository.ListAsync(organization, 1, 2);

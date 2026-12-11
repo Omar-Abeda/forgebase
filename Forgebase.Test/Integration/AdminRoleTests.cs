@@ -52,6 +52,35 @@ public class AdminRoleTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Admin_CannotDemoteSelf_AndRetainsAdminAccess(bool isOwner)
+    {
+        await using var f = new AuthApiFixture();
+        await f.Initialize();
+        if (!isOwner)
+            await f.Db(async db => {
+                var membership = await db.OrganizationMemberships.SingleAsync(m =>
+                    m.OrganizationId == f.A.Id && m.OrgUserId == f.Main.Id);
+                membership.IsOwner = false;
+                await db.SaveChangesAsync();
+            });
+        var token = await f.Authenticate(f.A.Id);
+        var response = await Send(f, token, f.Main.Id, "demote-admin");
+        Assert.Equal(isOwner ? HttpStatusCode.BadRequest : HttpStatusCode.Forbidden, response.StatusCode);
+        if (isOwner)
+        {
+            var error = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.Equal("SelfDemotionNotAllowed", error.GetProperty("code").GetString());
+        }
+        var me = await (await f.Get("/api/auth/me", token)).Content.ReadFromJsonAsync<MeDto>();
+        Assert.True(me!.IsAdmin);
+        Assert.Equal(isOwner, me.ActiveOrganization!.IsOwner);
+        await f.Db(async db => Assert.True(await db.UserRoles.AnyAsync(r =>
+            r.OrganizationId == f.A.Id && r.UserId == f.Main.Id && r.RoleId == AccessControlSeeder.AdminRoleId)));
+    }
+
+    [Theory]
     [InlineData("promote-admin")]
     [InlineData("demote-admin")]
     public async Task OwnerWithoutAdmin_IsForbidden_AndTargetsMustBeActiveMembers(string action)

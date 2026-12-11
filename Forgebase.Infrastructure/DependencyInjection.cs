@@ -53,6 +53,10 @@ public static class DependencyInjection
         services.AddScoped<IPermissionService, PermissionService>();
         services.AddScoped<IAccessGuardService, AccessGuardService>();
 
+        services.AddScoped<IOrganizationMemberService, OrganizationMemberService>();
+        services.AddScoped<IMembershipLifecycleRepository, MembershipLifecycleRepository>();
+        services.AddHostedService<Forgebase.Infrastructure.BackgroundJobs.MembershipRevocationJob>();
+
         //User
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IUserRepository, UserRepository>();
@@ -70,8 +74,15 @@ public static class DependencyInjection
 
         services.AddSingleton(provider => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Forgebase.Application.Common.Options.SessionOptions>>().Value);
 
+        services.AddOptions<Forgebase.Application.Common.Options.OtpOptions>()
+            .Configure(options => options.RequireForLogin =
+                configuration["Otp:RequireForLogin"] is { } required ? bool.Parse(required) : true)
+            .ValidateOnStart();
+        services.AddSingleton(provider => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<Forgebase.Application.Common.Options.OtpOptions>>().Value);
+
         //Otp
         services.AddScoped<IOtpRepository, OtpRepository>();
+        services.AddScoped<IOtpService, OtpService>();
 
 
         services.AddOptions<InvitationOptions>()
