@@ -8,7 +8,7 @@ Forgebase is the ASP.NET Core API behind a multi-organization workspace. It cove
 - teams
 - a first slice of projects and issues
 
-It runs on .NET 10 and PostgreSQL. The Next.js frontend is a separate repository, [forgebase-frontend](https://github.com/TheMaskedGoat/forgebase-frontend).
+It runs on .NET 10 and PostgreSQL. The Next.js frontend is a separate repository, [forgebase-frontend](https://github.com/Omar-Abeda/forgebase-frontend).
 
 | Project | Contents |
 | --- | --- |

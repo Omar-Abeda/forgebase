@@ -103,4 +103,7 @@ public class IssueRepository : Repository<Issue>, IIssueRepository
 
     public Task<Issue> GetWithPeopleAsync(Guid issueId) =>
         _context.Issues.Include(i => i.Reporter).Include(i => i.Assignee).SingleAsync(i => i.Id == issueId);
+
+    public Task<Issue?> GetInProjectAsync(Guid projectId, Guid issueId) =>
+        _context.Issues.SingleOrDefaultAsync(i => i.Id == issueId && i.ProjectId == projectId && !i.IsDeleted);
 }

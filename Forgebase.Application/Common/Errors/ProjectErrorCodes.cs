@@ -10,4 +10,6 @@ public static class ProjectErrorCodes
     public const string ProjectNotFound = "ProjectNotFound";
     public const string InvalidTitle = "InvalidIssueTitle";
     public const string InvalidAssignee = "InvalidIssueAssignee";
+    public const string IssueNotFound = "IssueNotFound";
+    public const string InvalidStatus = "InvalidIssueStatus";
 }

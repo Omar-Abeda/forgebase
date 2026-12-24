@@ -1,3 +1,4 @@
+using Forgebase.Domain.Entities;
 using Forgebase.Application.Common.Queries;
 
 public interface IProjectService
@@ -9,5 +10,7 @@ public interface IProjectService
     // Admins see every project; everyone else sees the projects they have access to.
     Task<PageResult<ProjectDto>> ListAsync(Guid actor, Guid session, Guid organization, int page, int pageSize);
     Task<IssueDto> CreateIssueAsync(Guid actor, Guid session, Guid organization, Guid project, CreateIssueDto request);
+    // Anyone with access to the project can move its issues between Open, InProgress and Done.
+    Task<IssueDto> ChangeIssueStatusAsync(Guid actor, Guid session, Guid organization, Guid project, Guid issue, IssueStatus status);
     Task<PageResult<IssueDto>> ListIssuesAsync(Guid actor, Guid session, Guid organization, Guid project, int page, int pageSize);
 }

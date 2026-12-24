@@ -22,6 +22,7 @@ public class AuthService : IAuthService
     private readonly SessionOptions _sessionOptions;
     private readonly ITokenService _tokenService;
     private readonly IOrganizationMembershipRepository _organizationMembershipRepository;
+    private readonly ILoginThrottle _loginThrottle;
 
     public AuthService(IUserRepository userRepository,
       IUnitOfWork unitOfWork,
@@ -35,8 +36,10 @@ public class AuthService : IAuthService
       IOrganizationMembershipRepository organizationMembershipRepository,
       SessionOptions sessionOptions,
       IUserService userService,
-      IOrrganizationInvitationService organizationInvitationService, IRoleRepository roleRepository)
+      IOrrganizationInvitationService organizationInvitationService, IRoleRepository roleRepository,
+      ILoginThrottle loginThrottle)
     {
+        _loginThrottle = loginThrottle;
         _roleRepository = roleRepository;
         _organizationInvitationService = organizationInvitationService;
         _userService = userService;
@@ -178,6 +181,10 @@ public class AuthService : IAuthService
     public async Task<object> LoginAsync(LoginDto request)
     {
         var fixedEmail = StringHelper.TrimRequired(request.Email, true);
+        // Checked before the account lookup, so unknown and real addresses are limited alike.
+        if (!_loginThrottle.TryAcquire(fixedEmail, out var retryAfter))
+            throw new TooManyRequestsException(AuthenticationErrorCodes.TooManyLoginAttempts,
+                $"Too many sign-in attempts. Try again in {Math.Max(1, (int)Math.Ceiling(retryAfter.TotalMinutes))} minutes.", retryAfter);
         var user = await _userRepository.GetUserByEmailAsync(fixedEmail)
          ?? throw new BadRequestException(AuthenticationErrorCodes.WrongCredintials, "Wrong Credintials");
 
@@ -192,6 +199,7 @@ public class AuthService : IAuthService
         {
             throw new BadRequestException(AuthenticationErrorCodes.WrongCredintials, "Wrong Credintials");
         }
+        _loginThrottle.Reset(fixedEmail);
 
 
         var organizations = await _organizationMembershipRepository.GetActiveOrganizationsByUserIdAsync(user.Id);

@@ -52,6 +52,11 @@ try
         (Id: Guid.Parse("d3000000-0000-4000-8000-000000000002"), Name: "Demo · Beacon Labs", Owner: false, Status: OrganizationMembershipStatusEnum.Active),
         (Id: Guid.Parse("d3000000-0000-4000-8000-000000000003"), Name: "Demo · Suspended Workspace", Owner: false, Status: OrganizationMembershipStatusEnum.Suspended),
     };
+    // Registration makes a new organization's owner an Admin. Do the same here: the API's startup
+    // backfill gives owners the Admin role only once, so it misses owners seeded after the first start.
+    // Before the API has ever started there is no Admin role yet, and that first start assigns it.
+    var adminRole = await db.Roles.SingleOrDefaultAsync(
+        r => r.OrganizationId == null && r.NormalizedName == "ADMIN" && !r.IsDeleted);
     foreach (var fixture in fixtures)
     {
         var organization = await db.Organizations.SingleOrDefaultAsync(o => o.Id == fixture.Id);
@@ -74,6 +79,10 @@ try
             });
         else if (membership.IsDeleted || membership.Status != fixture.Status || membership.IsOwner != fixture.Owner)
             throw new InvalidOperationException("Existing demo membership was changed; no data was overwritten.");
+
+        if (fixture.Owner && adminRole is not null && !await db.UserRoles.AnyAsync(
+                r => r.OrganizationId == fixture.Id && r.UserId == user.Id && r.RoleId == adminRole.Id))
+            db.UserRoles.Add(new UserRole { OrganizationId = fixture.Id, UserId = user.Id, RoleId = adminRole.Id });
     }
     await db.SaveChangesAsync();
     await transaction.CommitAsync();

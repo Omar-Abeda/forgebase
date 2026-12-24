@@ -33,6 +33,11 @@ public class ProjectController : ControllerBase
     public Task<IActionResult> CreateIssue(Guid organizationId, Guid projectId, CreateIssueDto request) => ExecuteAsync(async (actor, session) =>
         StatusCode(StatusCodes.Status201Created, await _projects.CreateIssueAsync(actor, session, organizationId, projectId, request)));
 
+    [HttpPut("{projectId:guid}/issues/{issueId:guid}/status")]
+    public Task<IActionResult> ChangeIssueStatus(Guid organizationId, Guid projectId, Guid issueId, ChangeIssueStatusDto request) =>
+        ExecuteAsync(async (actor, session) =>
+            Ok(await _projects.ChangeIssueStatusAsync(actor, session, organizationId, projectId, issueId, request.Status!.Value)));
+
     [HttpGet("{projectId:guid}/issues")]
     public Task<IActionResult> ListIssues(Guid organizationId, Guid projectId, int page = 1, int pageSize = 20) =>
         ExecuteAsync(async (actor, session) => Ok(await _projects.ListIssuesAsync(actor, session, organizationId, projectId, page, pageSize)));

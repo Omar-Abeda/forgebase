@@ -24,6 +24,13 @@ public class CreateIssueDto
     public Guid? AssigneeUserId { get; set; }
 }
 
+public class ChangeIssueStatusDto
+{
+    // Open, InProgress or Done.
+    [Required]
+    public IssueStatus? Status { get; set; }
+}
+
 public record ProjectDto(Guid Id, string Name, string Key, string? Description, DateTime CreatedAtUtc, int MemberCount);
 
 // An issue's reporter or assignee, or an active member who can be added to a new project.
