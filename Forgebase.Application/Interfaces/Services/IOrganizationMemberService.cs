@@ -2,7 +2,7 @@ using Forgebase.Application.Common.Queries;
 using Forgebase.Domain.Entities;
 
 public record MemberDetailsDto(Guid UserId, string FirstName, string LastName, string Email,
-    bool IsOwner, OrganizationMembershipStatusEnum Status, IReadOnlyList<Guid> RoleIds);
+    bool IsOwner, bool IsAdmin, OrganizationMembershipStatusEnum Status, IReadOnlyList<Guid> RoleIds);
 
 public interface IOrganizationMemberService
 {

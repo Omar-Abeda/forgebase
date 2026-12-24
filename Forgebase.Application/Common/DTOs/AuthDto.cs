@@ -85,6 +85,8 @@ public sealed class ForgetPasswordDto
 
 public sealed class ResetPasswordDto
 {
+    [Required, MaxLength(128)]
+    public required string CurrentPassword { get; set; }
     [Required, MaxLength(20)]
     public required string Password { get; set; }
     [Required, MaxLength(20)]

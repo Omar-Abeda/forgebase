@@ -65,4 +65,12 @@ public class RoleRepository : Repository<Role>, IRoleRepository
     public Task<bool> HasPermissionAsync(Guid organizationId, Guid userId, string permission, CancellationToken cancellationToken = default) =>
         _context.UserRoles.AnyAsync(x => x.OrganizationId == organizationId && x.UserId == userId && !x.Role.IsDeleted && !(x.Role.OrganizationId == null && (x.Role.NormalizedName == "ADMIN" || x.Role.NormalizedName == "OWNER")) && (x.Role.OrganizationId == organizationId || x.Role.OrganizationId == null)
             && x.Role.RolePermissions.Any(p => p.OrganizationId == x.Role.OrganizationId && !p.Permission.IsDeleted && p.Permission.Name == permission), cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> GetPermissionIdsAsync(Guid organizationId, IReadOnlyCollection<Guid> roleIds,
+        CancellationToken cancellationToken = default) =>
+        await _context.RolePermissions
+            .Where(p => roleIds.Contains(p.RoleId) && !p.Role.IsDeleted && !p.Permission.IsDeleted
+                && (p.Role.OrganizationId == organizationId || p.Role.OrganizationId == null)
+                && p.OrganizationId == p.Role.OrganizationId)
+            .Select(p => p.PermissionId).Distinct().ToListAsync(cancellationToken);
 }

@@ -1,3 +1,5 @@
+using Forgebase.API.ErrorHandling;
+using Forgebase.API.RateLimiting;
 using Forgebase.Infrastructure;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -19,6 +21,8 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
         options.JsonSerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter()));
+builder.Services.AddApiErrorHandling();
+builder.Services.AddApiRateLimiting();
 
 var jwtOptions = builder.Configuration
 .GetSection("Jwt")
@@ -97,6 +101,8 @@ builder.Services.AddHostedService<Forgebase.Infrastructure.BackgroundJobs.Invita
 
 var app = builder.Build();
 
+app.UseApiErrorHandling();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi().AllowAnonymous();
@@ -106,6 +112,7 @@ app.UseHttpsRedirection();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 

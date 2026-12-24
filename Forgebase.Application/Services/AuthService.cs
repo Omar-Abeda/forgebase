@@ -14,7 +14,7 @@ public class AuthService : IAuthService
     private readonly IUserService _userService;
     private readonly IRoleRepository _roleRepository;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IEmailSender _emailSender;
+    private readonly IEmailOutbox _emailOutbox;
     private readonly SiteOptions _siteOptions;
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IOtpService _otpService;
@@ -26,7 +26,7 @@ public class AuthService : IAuthService
     public AuthService(IUserRepository userRepository,
       IUnitOfWork unitOfWork,
       IInvitationRepository invitationRepository,
-      IEmailSender emailSender,
+      IEmailOutbox emailOutbox,
       SiteOptions siteOptions,
       ITokenService tokenService,
       IOtpService otpService,
@@ -45,7 +45,7 @@ public class AuthService : IAuthService
         _userRepository = userRepository;
         _unitOfWork = unitOfWork;
         _invitationRepository = invitationRepository;
-        _emailSender = emailSender;
+        _emailOutbox = emailOutbox;
         _siteOptions = siteOptions;
         _organizationRepository = organizationRepository;
         _otpService = otpService;
@@ -71,8 +71,6 @@ public class AuthService : IAuthService
             await _unitOfWork.RollbackAsync();
             throw;
         }
-
-        await _organizationInvitationService.SendWelcomeAsync(user, invitation);
     }
 
     public async Task RegisterUserAsync(RegisterUserDto request)
@@ -93,6 +91,16 @@ public class AuthService : IAuthService
 
             invitation = await _invitationRepository.AddAsync(invitation);
 
+            var invitationUrl = new UriBuilder(_siteOptions.Url);
+            var existingQuery = invitationUrl.Query.TrimStart('?');
+            invitationUrl.Query = (existingQuery.Length > 0 ? existingQuery + "&" : "")
+                + $"invitationId={invitation.Id:D}";
+            // Queued with the account, so the email exists exactly when the registration does.
+            _emailOutbox.Enqueue(user.Email, "Welcome to Forgebase",
+                $"Hi {user.FirstName},\n\nOpen this link to accept your invitation and continue your registration:\n" +
+                $"{invitationUrl.Uri.AbsoluteUri}\n\n" +
+                $"This invitation expires at {invitation.ExpiresAt:yyyy-MM-dd HH:mm:ss} UTC.\n\n" +
+                "The Forgebase team");
 
             await _unitOfWork.CommitAsync();
         }
@@ -101,26 +109,6 @@ public class AuthService : IAuthService
             await _unitOfWork.RollbackAsync();
             throw;
         }
-
-        try
-        {
-            var invitationUrl = new UriBuilder(_siteOptions.Url);
-            var existingQuery = invitationUrl.Query.TrimStart('?');
-            invitationUrl.Query = (existingQuery.Length > 0 ? existingQuery + "&" : "")
-                + $"invitationId={invitation.Id:D}";
-
-            await _emailSender.SendAsync(user.Email, "Welcome to Forgebase",
-                $"Hi {user.FirstName},\n\nOpen this link to accept your invitation and continue your registration:\n" +
-                $"{invitationUrl.Uri.AbsoluteUri}\n\n" +
-                $"This invitation expires at {invitation.ExpiresAt:yyyy-MM-dd HH:mm:ss} UTC.\n\n" +
-                "The Forgebase team");
-        }
-        catch (Exception)
-        {
-            System.Diagnostics.Trace.TraceWarning("Invitation email could not be sent for user {0}.", user.Id);
-        }
-
-
     }
 
     public async Task CompleteRegistrationAsync(RegisterOrganizationDto request)
@@ -300,7 +288,7 @@ public class AuthService : IAuthService
                     user is { IsVerified: true, IsDeleted: false } ? user.Id : null,
                     email, null, verify: false, passwordRecovery: true);
                 await _unitOfWork.CommitAsync();
-                return result.Challenge ?? new { OtpRequired = false };
+                return result.Challenge ?? new { Message = "If the account is eligible, a recovery email has been sent." };
             }
             catch
             {
@@ -340,6 +328,9 @@ public class AuthService : IAuthService
         var user = await _userRepository.GetByIdAsync(userId);
         if (user is null || user.IsDeleted)
             throw new BadRequestException(AuthenticationErrorCodes.UserNotFound, "User Not Found");
+        // A valid access token alone (for example a stolen one) must not be enough to take over the account.
+        if (string.IsNullOrEmpty(request.CurrentPassword) || !VerifyPassword(request.CurrentPassword, user.PasswordHash))
+            throw new BadRequestException(AuthenticationErrorCodes.CurrentPasswordIncorrect, "Current password is incorrect");
 
         await _unitOfWork.BeginTransactionAsync();
         try

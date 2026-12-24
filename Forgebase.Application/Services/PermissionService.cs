@@ -49,6 +49,7 @@ public class PermissionService : IPermissionService
         var ids = request.PermissionIds.Distinct().ToArray();
         if (!await _permissionRepository.AllExistAsync(ids))
             throw new BadRequestException("InvalidPermissions", "One or more permission IDs are invalid.");
+        await _accessGuardService.EnsureCanChangePermissionsAsync(organizationId, userId, targetUserId, ids);
         await _permissionRepository.AssignAsync(organizationId, targetUserId, ids);
     }
 

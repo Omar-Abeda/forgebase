@@ -11,14 +11,15 @@ namespace Forgebase.Test.Services;
 public class UserServiceEmailTests
 {
     [Fact]
-    public async Task CreateUser_SendsEmailAfterCommit_WithoutPassword()
+    public async Task CreateUser_QueuesTheEmailInTheRegistrationTransaction_WithoutPassword()
     {
         var dependencies = new Dependencies();
         var request = Request();
 
         await Service(dependencies).RegisterUserAsync(request);
 
-        Assert.Equal(new[] { "begin", "user", "invitation", "commit", "email" }, dependencies.Events);
+        // Queued with the account in one transaction; the outbox job sends it, so SMTP never blocks registration.
+        Assert.Equal(new[] { "begin", "user", "invitation", "queued", "commit" }, dependencies.Events);
         Assert.Equal(request.Email, dependencies.Recipient);
         Assert.Contains($"http://localhost:3000/?invitationId={dependencies.Invitation!.Id:D}", dependencies.Body!);
         Assert.DoesNotContain(request.Password, dependencies.Body!);
@@ -39,26 +40,13 @@ public class UserServiceEmailTests
     }
 
     [Fact]
-    public async Task CreateUser_WhenCommitFails_DoesNotSendEmail()
+    public async Task CreateUser_WhenCommitFails_RollsBackTheQueuedEmailWithTheAccount()
     {
         var dependencies = new Dependencies { FailCommit = true };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => Service(dependencies).RegisterUserAsync(Request()));
 
-        Assert.DoesNotContain("email", dependencies.Events);
-        Assert.Contains("rollback", dependencies.Events);
-    }
-
-    [Fact]
-    public async Task CreateUser_WhenEmailFails_DoesNotRollBackCommittedTransaction()
-    {
-        var dependencies = new Dependencies { FailEmail = true };
-
-        await Service(dependencies).RegisterUserAsync(Request());
-
-
-        Assert.Contains("commit", dependencies.Events);
-        Assert.DoesNotContain("rollback", dependencies.Events);
+        Assert.Equal(new[] { "begin", "user", "invitation", "queued", "commit", "rollback" }, dependencies.Events);
     }
 
     private static AuthService Service(Dependencies dependencies) =>
@@ -71,14 +59,13 @@ public class UserServiceEmailTests
         Password = "secret-password1!", ConfirmPassword = "secret-password1!"
     };
 
-    private sealed class Dependencies : IUserRepository, IInvitationRepository, IUnitOfWork, IEmailSender
+    private sealed class Dependencies : IUserRepository, IInvitationRepository, IUnitOfWork, IEmailSender, IEmailOutbox
     {
         public List<string> Events { get; } = [];
         public Invitation? Invitation { get; private set; }
         public string? Recipient { get; private set; }
         public string? Body { get; private set; }
         public bool FailCommit { get; init; }
-        public bool FailEmail { get; init; }
 
         public Task<User?> GetUserByEmailAsync(string email, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
@@ -120,10 +107,18 @@ public class UserServiceEmailTests
         public Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken = default)
         {
             Events.Add("email");
+            return Task.CompletedTask;
+        }
+
+        public void Enqueue(string recipient, string subject, string body)
+        {
+            Events.Add("queued");
             Recipient = recipient;
             Body = body;
-            return FailEmail ? Task.FromException(new InvalidOperationException("SMTP failed")) : Task.CompletedTask;
         }
+
+        public Task EnqueueOrganizationInvitationAsync(Guid invitationId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
         Task<User?> Forgebase.Application.Interfaces.Repositories.IRepository<User>.GetByIdAsync(Guid id) => throw new NotSupportedException();
         Task<Invitation?> Forgebase.Application.Interfaces.Repositories.IRepository<Invitation>.GetByIdAsync(Guid id) => throw new NotSupportedException();

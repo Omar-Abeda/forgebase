@@ -28,4 +28,4 @@ If App passwords is unavailable, your account may use security-key-only verifica
 
 Set `Site:Url` in `Forgebase.API/appsettings.json` (or the `Site__Url` environment variable) to the frontend URL. It defaults to `http://localhost:3000`. Registration sends a plain-text email with a link such as `http://localhost:3000/?invitationId=<invitation-id>` and the UTC expiry after the user and invitation transaction commits. It does not include passwords. The future frontend must handle that query parameter; accepting the invitation is not implemented yet.
 
-Email construction, SMTP configuration, and sending failures are caught separately after commit. Registration still returns the user response, and the user and invitation remain saved. A trace warning records the failed attempt. Automatic retries/resending are not implemented.
+Emails are queued in the same transaction as the registration or invitation, then sent by a background job. A failed send never undoes the registration. The job retries with backoff, up to 10 attempts; see the Email section of the main README.

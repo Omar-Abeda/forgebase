@@ -27,6 +27,7 @@ public static class DependencyInjection
                 options.Password = smtp["Password"] ?? options.Password;
                 options.FromAddress = smtp["FromAddress"] ?? options.FromAddress;
                 options.FromName = smtp["FromName"] ?? options.FromName;
+                options.EnableSsl = smtp["EnableSsl"] is not { } enableSsl || bool.Parse(enableSsl);
             })
             .Validate(options => !string.IsNullOrWhiteSpace(options.Host)
                 && options.Port is > 0 and <= 65535
@@ -35,6 +36,8 @@ public static class DependencyInjection
                 && System.Net.Mail.MailAddress.TryCreate(options.FromAddress, out _),
                 "Configure Smtp Host, Port, Username, Password and FromAddress in appsettings.Smtp.Local.json or environment variables.");
         services.AddTransient<IEmailSender, SmtpEmailSender>();
+        services.AddScoped<IEmailOutbox, Forgebase.Infrastructure.Email.EmailOutbox>();
+        services.AddHostedService<Forgebase.Infrastructure.BackgroundJobs.EmailOutboxJob>();
 
         services.AddDbContext<ForgebaseDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("DefaultConnection")));
@@ -98,6 +101,15 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationInvitationRepository, OrganizationInvitationRepository>();
         services.AddScoped<IInvitationTokenGenerator, InvitationTokenGenerator>();
         services.AddScoped<IOrrganizationInvitationService, OrganizationInvitationService>();
+
+        //Teams
+        services.AddScoped<ITeamRepository, TeamRepository>();
+        services.AddScoped<ITeamMembershipRepository, TeamMembershipRepository>();
+        services.AddScoped<ITeamService, TeamService>();
+        services.AddScoped<IProjectRepository, ProjectRepository>();
+        services.AddScoped<IIssueRepository, IssueRepository>();
+        services.AddScoped<IProjectService, ProjectService>();
+
 
         return services;
     }

@@ -98,7 +98,7 @@ public sealed class AuthOrganizationTests
             Assert.Empty(await db.Sessions.ToListAsync());
             Assert.Empty(await db.Otps.ToListAsync());
         });
-        Assert.Null(fixture.EmailBody(fixture.Main.Email));
+        Assert.Null(await fixture.EmailBody(fixture.Main.Email));
         // Organization selection precedes the OTP challenge; choosing an entry starts authentication.
         var token = await fixture.Authenticate(fixture.B.Id);
         await AssertProfile(fixture, token, fixture.B, false);
@@ -135,7 +135,7 @@ public sealed class AuthOrganizationTests
             Assert.Empty(await db.Sessions.ToListAsync());
             Assert.Empty(await db.Otps.ToListAsync());
         });
-        Assert.Null(fixture.EmailBody(fixture.Main.Email));
+        Assert.Null(await fixture.EmailBody(fixture.Main.Email));
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(AuthenticationErrorCodes.MembershipNotFound, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         AssertNoOrganizationData(await response.Content.ReadAsStringAsync(), fixture);

@@ -41,6 +41,7 @@ public class OrganizationMemberService : IOrganizationMemberService
         foreach (var id in ids)
             if ((await _roles.GetInOrganizationAsync(organization, id))?.NormalizedName == "ADMIN")
                 throw new BadRequestException("ReservedRole", "Use the owner-only admin promotion endpoint.");
+        await _access.EnsureCanChangeRolesAsync(organization, actor, user, ids);
         await _roles.AssignAsync(organization, user, ids);
     }
 

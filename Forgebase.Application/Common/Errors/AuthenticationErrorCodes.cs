@@ -17,5 +17,6 @@ public class AuthenticationErrorCodes //1000 to 1099
     public const string UserIsNotPartOfAnOrganization = "1014";
     public const string OrganizationNotFound = "1015";
     public const string MembershipNotFound = "1016";
+    public const string CurrentPasswordIncorrect = "1017";
     
 }

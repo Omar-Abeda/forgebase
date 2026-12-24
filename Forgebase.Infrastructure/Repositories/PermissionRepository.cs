@@ -32,4 +32,17 @@ public class PermissionRepository : Repository<Permission>, IPermissionRepositor
     public Task<bool> HasPermissionAsync(Guid organizationId, Guid userId, string permission, CancellationToken cancellationToken = default) =>
         _context.UserPermissions.AnyAsync(x => x.OrganizationId == organizationId && x.UserId == userId
             && !x.Permission.IsDeleted && x.Permission.Name == permission, cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> GetEffectivePermissionIdsAsync(Guid organizationId, Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var direct = _context.UserPermissions.Where(p => p.OrganizationId == organizationId && p.UserId == userId && !p.Permission.IsDeleted)
+            .Select(p => p.PermissionId);
+        var inherited = _context.UserRoles.Where(r => r.OrganizationId == organizationId && r.UserId == userId && !r.Role.IsDeleted
+                && !(r.Role.OrganizationId == null && (r.Role.NormalizedName == "OWNER" || r.Role.NormalizedName == "ADMIN"))
+                && (r.Role.OrganizationId == organizationId || r.Role.OrganizationId == null))
+            .SelectMany(r => r.Role.RolePermissions.Where(p => p.OrganizationId == r.Role.OrganizationId && !p.Permission.IsDeleted)
+                .Select(p => p.PermissionId));
+        return await direct.Union(inherited).ToListAsync(cancellationToken);
+    }
 }

@@ -24,7 +24,9 @@ public class OtpService : IOtpService
     public async Task<OtpResult> ProcessAsync(Guid? userId, string email, string? code,
         bool verify, bool passwordRecovery = false, Guid? recoveryId = null)
     {
-        if (!_options.RequireForLogin) return new(null, null);
+        // Login codes may be switched off for local development. Password recovery always
+        // requires the emailed code: an email address alone must never reset a password.
+        if (!passwordRecovery && !_options.RequireForLogin) return new(null, null);
 
         if (!verify)
         {

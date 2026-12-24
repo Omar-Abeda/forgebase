@@ -55,8 +55,8 @@ public class MyInvitationTests
         var recipient = await fixture.Authenticate(fixture.Unrelated.Id, fixture.Other);
         Assert.Equal(HttpStatusCode.BadRequest, (await Respond(fixture, invitation.Id, recipient, "invalid")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await Respond(fixture, invitation.Id, recipient, decision)).StatusCode);
-        Assert.Contains(expected == InvitationStatusEnum.Accepted ? "accepted" : "declined", fixture.EmailBody(fixture.Main.Email)!);
-        Assert.Contains(fixture.Other.Email, fixture.EmailBody(fixture.Main.Email)!);
+        Assert.Contains(expected == InvitationStatusEnum.Accepted ? "accepted" : "declined", (await fixture.EmailBody(fixture.Main.Email))!);
+        Assert.Contains(fixture.Other.Email, (await fixture.EmailBody(fixture.Main.Email))!);
         await fixture.Db(async db =>
         {
             var saved = await db.Set<OrganizationInvitation>().FindAsync(invitation.Id);

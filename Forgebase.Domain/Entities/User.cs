@@ -1,23 +1,26 @@
 // ReSharper disable PropertyCanBeMadeInitOnly.Global
 namespace Forgebase.Domain.Entities;
 
-public class User: BaseEntity
+public class User : BaseEntity
 {
     public string Email { get; private set; }
-    
+
     public string PasswordHash { get; private set; }
 
     public bool IsVerified { get; private set; } = false;
-    
-    public  string FirstName { get; set; }
-    
-    public  string LastName { get; set; }
-    
+
+    public string FirstName { get; set; }
+
+    public string LastName { get; set; }
+
     public ICollection<UserRole> UserRoles { get; set; } = new List<UserRole>();
     public ICollection<UserPermission> UserPermissions { get; set; } = new List<UserPermission>();
 
     public ICollection<OrganizationMembership> OrganizationMemberships { get; set; }
         = new List<OrganizationMembership>();
+
+    public ICollection<TeamMembership> TeamMemberships { get; set; }
+        = new List<TeamMembership>();
 
     public User(string email, string passwordHash, bool isVerified, string firstName, string lastName)
     {
@@ -27,7 +30,7 @@ public class User: BaseEntity
         FirstName = firstName;
         LastName = lastName;
     }
-    
+
     //Auth===========================================================================================
 
     public void VerifyAccount()
@@ -39,8 +42,8 @@ public class User: BaseEntity
     {
         PasswordHash = passwordHash;
     }
-    
-    
+
+
     //Email===========================================================================================
     public void ChangeEmail(string newEmail)
     {
@@ -51,7 +54,7 @@ public class User: BaseEntity
 
         Email = email;
     }
-    
+
     private static string ValidateEmail(string email)
     {
         if (string.IsNullOrWhiteSpace(email))
@@ -59,9 +62,8 @@ public class User: BaseEntity
 
         return email.Trim();
     }
-    
+
 }
 
 
 
- 

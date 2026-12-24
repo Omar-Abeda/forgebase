@@ -37,7 +37,8 @@ public class AuthServiceTests
         Assert.Equal(user.Id, invitation.UserId);
         Assert.Contains(invitation.Id.ToString(), fixture.Body!);
         Assert.DoesNotContain(Password, fixture.Body!);
-        Assert.Equal(new[] { "begin", "commit", "email" }, fixture.Events);
+        // The welcome email is queued inside the registration transaction, never sent directly.
+        Assert.Equal(new[] { "begin", "queued", "commit" }, fixture.Events);
 
         Assert.IsType<NoContentResult>(await controller.CompleteRegistration(CompleteRequest(invitation.Id)));
         Assert.True(user.IsVerified);
@@ -98,7 +99,7 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task Login_OtpDisabled_StillValidatesCredentialsAndOrganization_AndRecoverySkipsOtp()
+    public async Task Login_OtpDisabled_StillValidatesCredentialsAndOrganization_AndRecoveryStillRequiresCode()
     {
         using var fixture = new Fixture();
         fixture.Otp.RequireForLogin = false;
@@ -114,14 +115,25 @@ public class AuthServiceTests
         await Assert.ThrowsAsync<BadRequestException>(() => fixture.Service.LoginAsync(request));
         Assert.Empty(fixture.Db.Sessions);
         Assert.Empty(fixture.Db.Otps);
-        await fixture.Service.ForgetPasswordAsync(new() { Email = user.Email });
-        Assert.Empty(fixture.Db.Otps);
-        Assert.Null(fixture.Body);
-        await fixture.Service.ForgetPasswordAsync(new() {
+
+        // Disabling login codes must never let an email address alone reset the password.
+        var challenge = JsonSerializer.SerializeToElement(await fixture.Service.ForgetPasswordAsync(new() { Email = user.Email }));
+        Assert.False(challenge.TryGetProperty("OtpRequired", out _));
+        var recovery = await fixture.Db.Otps.SingleAsync(o => o.IsPasswordRecovery);
+        Assert.Contains(recovery.OtpCode, fixture.Body!);
+        await AssertError(AuthenticationErrorCodes.InvalidOtp, () => fixture.Service.ForgetPasswordAsync(new() {
             Email = user.Email, Password = "New-password123!", ConfirmPassword = "New-password123!"
+        }));
+        await AssertError(AuthenticationErrorCodes.InvalidOtp, () => fixture.Service.ForgetPasswordAsync(new() {
+            Email = user.Email, RecoveryId = recovery.Id, Password = "New-password123!", ConfirmPassword = "New-password123!"
+        }));
+        Assert.True(BCrypt.Net.BCrypt.Verify(Password, user.PasswordHash));
+        await fixture.Service.ForgetPasswordAsync(new() {
+            Email = user.Email, RecoveryId = recovery.Id, Otp = recovery.OtpCode,
+            Password = "New-password123!", ConfirmPassword = "New-password123!"
         });
         Assert.True(BCrypt.Net.BCrypt.Verify("New-password123!", user.PasswordHash));
-        Assert.Empty(fixture.Db.Otps);
+        Assert.True(recovery.IsUsed);
     }
 
     [Theory]
@@ -159,11 +171,11 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task Register_CommitFailureRollsBackAndDoesNotEmail()
+    public async Task Register_CommitFailureRollsBackTheQueuedEmailAndSendsNothing()
     {
         using var fixture = new Fixture { FailCommit = true };
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.RegisterUserAsync(RegisterRequest()));
-        Assert.Equal(new[] { "begin", "commit", "rollback" }, fixture.Events);
+        Assert.Equal(new[] { "begin", "queued", "commit", "rollback" }, fixture.Events);
     }
 
     [Theory]
@@ -272,17 +284,17 @@ public class AuthServiceTests
     }
 
     [Fact]
-    public async Task Controllers_MapDomainErrorsToBadRequest()
+    // Controllers leave domain errors to ApiExceptionHandler, which returns them as 400 { code, message, traceId }.
+    public async Task Controllers_LeaveDomainErrorsToTheGlobalHandler()
     {
         using var fixture = new Fixture();
         var controller = new AuthController(fixture.Service);
         var request = RegisterRequest();
         request.ConfirmPassword = "mismatch";
-        Assert.IsType<BadRequestObjectResult>(await controller.Register(request));
-        Assert.IsType<BadRequestObjectResult>(await controller.CompleteRegistration(CompleteRequest(Guid.NewGuid())));
-        var response = Assert.IsType<BadRequestObjectResult>(await controller.Login(LoginRequest()));
-        Assert.Equal(AuthenticationErrorCodes.WrongCredintials,
-            JsonSerializer.SerializeToElement(response.Value).GetProperty("Code").GetString());
+        await Assert.ThrowsAsync<BadRequestException>(() => controller.Register(request));
+        await Assert.ThrowsAsync<BadRequestException>(() => controller.CompleteRegistration(CompleteRequest(Guid.NewGuid())));
+        var error = await Assert.ThrowsAsync<BadRequestException>(() => controller.Login(LoginRequest()));
+        Assert.Equal(AuthenticationErrorCodes.WrongCredintials, error.Code);
     }
 
     [Fact]
@@ -362,7 +374,7 @@ public class AuthServiceTests
         await fixture.Service.LoginAsync(LoginRequest((await fixture.Db.Otps.SingleAsync()).OtpCode));
         await fixture.Service.ResetPasswordAsync(user.Id, new()
         {
-            Password = "New-password123!", ConfirmPassword = "New-password123!"
+            CurrentPassword = Password, Password = "New-password123!", ConfirmPassword = "New-password123!"
         });
         Assert.True(BCrypt.Net.BCrypt.Verify("New-password123!", user.PasswordHash));
         Assert.NotNull((await fixture.Db.Sessions.SingleAsync()).RevokedAtUtc);
@@ -376,8 +388,26 @@ public class AuthServiceTests
         };
         Assert.IsType<UnauthorizedResult>(await controller.ResetPassword(new()
         {
-            Password = Password, ConfirmPassword = Password
+            CurrentPassword = "New-password123!", Password = Password, ConfirmPassword = Password
         }));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Wrong-password1!")]
+    public async Task ResetPassword_RequiresCurrentPassword_SoAStolenTokenCannotTakeOverTheAccount(string current)
+    {
+        using var fixture = new Fixture();
+        var user = await fixture.AddUser();
+        await fixture.AddOrganization(user);
+        await fixture.Service.LoginAsync(LoginRequest());
+        await fixture.Service.LoginAsync(LoginRequest((await fixture.Db.Otps.SingleAsync()).OtpCode));
+        await AssertError(AuthenticationErrorCodes.CurrentPasswordIncorrect, () => fixture.Service.ResetPasswordAsync(user.Id, new()
+        {
+            CurrentPassword = current, Password = "New-password123!", ConfirmPassword = "New-password123!"
+        }));
+        Assert.True(BCrypt.Net.BCrypt.Verify(Password, user.PasswordHash));
+        Assert.Null((await fixture.Db.Sessions.SingleAsync()).RevokedAtUtc);
     }
 
     [Fact]
@@ -455,7 +485,7 @@ public class AuthServiceTests
         }
     }
 
-    private sealed class Fixture : IUnitOfWork, IEmailSender, IDisposable
+    private sealed class Fixture : IUnitOfWork, IEmailSender, IEmailOutbox, IDisposable
     {
         public TestDb Db { get; } = new(new DbContextOptionsBuilder<ForgebaseDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -507,6 +537,9 @@ public class AuthServiceTests
         public Task RollbackAsync(CancellationToken cancellationToken = default) { Events.Add("rollback"); return Task.CompletedTask; }
         public void ClearTrackedChanges() => Db.ChangeTracker.Clear();
         public bool HasChanges() => Db.ChangeTracker.HasChanges();
+        public void Enqueue(string recipient, string subject, string body) { Events.Add("queued"); Body = body; }
+        public Task EnqueueOrganizationInvitationAsync(Guid invitationId, CancellationToken cancellationToken = default)
+        { Events.Add("queued"); return Task.CompletedTask; }
         public Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken = default)
         {
             Events.Add("email"); Body = body;
