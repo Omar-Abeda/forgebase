@@ -99,6 +99,12 @@ public static class DependencyInjection
         services.AddScoped<IInvitationTokenGenerator, InvitationTokenGenerator>();
         services.AddScoped<IOrrganizationInvitationService, OrganizationInvitationService>();
 
+        //Teams
+        services.AddScoped<ITeamRepository, TeamRepository>();
+        services.AddScoped<ITeamMembershipRepository, TeamMembershipRepository>();
+        services.AddScoped<ITeamService, TeamService>();
+
+
         return services;
     }
 

@@ -33,7 +33,7 @@ public class AccessControlSeederTests
             await host.StopAsync();
         }
         await using var saved = Context(connection);
-        Assert.Equal(11, await saved.Permissions.CountAsync());
+        Assert.Equal(14, await saved.Permissions.CountAsync());
         var owner = await saved.Roles.SingleAsync(r => r.NormalizedName == "ADMIN");
         Assert.Null(owner.OrganizationId);
         Assert.Equal(0, await saved.RolePermissions.CountAsync(p => p.RoleId == owner.Id && p.OrganizationId == null));
@@ -96,7 +96,7 @@ public class AccessControlSeederTests
         }
         await Seed(connection);
         await using var saved = Context(connection);
-        Assert.Equal(11, await saved.Permissions.CountAsync());
+        Assert.Equal(14, await saved.Permissions.CountAsync());
         Assert.Equal(0, await saved.RolePermissions.CountAsync(p => p.RoleId == AccessControlSeeder.AdminRoleId));
         Assert.Single(await saved.Set<SeedHistory>().ToListAsync());
     }

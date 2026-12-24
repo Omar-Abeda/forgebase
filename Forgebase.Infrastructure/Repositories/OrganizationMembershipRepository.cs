@@ -1,3 +1,4 @@
+using Forgebase.Application.Common.Queries;
 using Forgebase.Domain.Entities;
 using Forgebase.Infrastructure.Persistence;
 using Forgebase.Infrastructure.Repositories;
@@ -65,5 +66,26 @@ public class OrganizationMembershipRepository : Repository<OrganizationMembershi
             .SingleOrDefaultAsync(
                 m => m.OrgUserId == userId && m.OrganizationId == organizationId,
                 cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetActiveMemberIdsAsync(Guid organizationId, IReadOnlyCollection<Guid> userIds,
+        CancellationToken cancellationToken = default) =>
+        await _context.OrganizationMemberships
+            .Where(m => m.OrganizationId == organizationId && userIds.Contains(m.OrgUserId) && !m.IsDeleted
+                && m.Status == OrganizationMembershipStatusEnum.Active && !m.OrgUser.IsDeleted)
+            .Select(m => m.OrgUserId).ToListAsync(cancellationToken);
+
+    public Task<PageResult<OrganizationMembership>> ListActiveAsync(Guid organizationId, Guid? excludingTeamId, string? search,
+        int page, int pageSize)
+    {
+        var term = search?.Trim().ToLowerInvariant() ?? string.Empty;
+        return PaginateDataAsync(new QueryParameters { Page = page, PageSize = pageSize, SortDirection = SortDirection.Asc },
+            predicate: m => m.OrganizationId == organizationId && m.Status == OrganizationMembershipStatusEnum.Active
+                && !m.OrgUser.IsDeleted
+                && (excludingTeamId == null || !_context.TeamMemberships.Any(t => t.TeamId == excludingTeamId
+                    && t.MemberId == m.OrgUserId && t.RemovedAtUtc == null))
+                && (term == string.Empty || m.OrgUser.Email.ToLower().Contains(term)
+                    || (m.OrgUser.FirstName + " " + m.OrgUser.LastName).ToLower().Contains(term)),
+            includes: m => m.OrgUser);
     }
 }

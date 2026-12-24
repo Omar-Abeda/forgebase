@@ -36,6 +36,13 @@ public class AccessGuardService : IAccessGuardService
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(role) && string.IsNullOrWhiteSpace(permission)) throw new ForbiddenException();
+        var organizationId = await RequireMembershipAsync(userId, sessionId, cancellationToken);
+        if (await HasRoleOrPermissionAsync(organizationId, userId, role, permission, cancellationToken)) return organizationId;
+        throw new ForbiddenException();
+    }
+
+    public async Task<Guid> RequireMembershipAsync(Guid userId, Guid sessionId, CancellationToken cancellationToken = default)
+    {
         var session = await _sessionRepository.GetByIdAsync(sessionId);
         if (session is null || session.UserId != userId || session.IsDeleted || session.RevokedAtUtc != null
             || session.ExpiresAtUtc <= DateTime.UtcNow || session.OrganizationId is not Guid organizationId)
@@ -46,24 +53,29 @@ public class AccessGuardService : IAccessGuardService
         if (user is null || user.IsDeleted || organization is null || organization.IsDeleted || membership is null
             || membership.IsDeleted || membership.Status != OrganizationMembershipStatusEnum.Active)
             throw new ForbiddenException();
+        return organizationId;
+    }
 
+    public async Task<bool> HasRoleOrPermissionAsync(Guid organizationId, Guid userId, string? role, string? permission,
+        CancellationToken cancellationToken = default)
+    {
         // Admin access is scoped to the active organization.
-        if (await _roleRepository.HasRoleAsync(organizationId, userId, "ADMIN", cancellationToken)) return organizationId;
+        if (await _roleRepository.HasRoleAsync(organizationId, userId, "ADMIN", cancellationToken)) return true;
 
         if (!string.IsNullOrWhiteSpace(role))
         {
             var normalizedRole = role.Trim().ToUpperInvariant();
             if (normalizedRole != "OWNER" && await _roleRepository.HasRoleAsync(organizationId, userId, normalizedRole, cancellationToken))
-                return organizationId;
+                return true;
         }
         if (!string.IsNullOrWhiteSpace(permission))
         {
             var name = permission.Trim().ToLowerInvariant();
             if (await _permissionRepository.HasPermissionAsync(organizationId, userId, name, cancellationToken))
-                return organizationId;
+                return true;
             if (await _roleRepository.HasPermissionAsync(organizationId, userId, name, cancellationToken))
-                return organizationId;
+                return true;
         }
-        throw new ForbiddenException();
+        return false;
     }
 }

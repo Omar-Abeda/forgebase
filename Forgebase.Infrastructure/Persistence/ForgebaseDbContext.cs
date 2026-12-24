@@ -17,6 +17,9 @@ public class ForgebaseDbContext : DbContext
     public DbSet<OrganizationMembership> OrganizationMemberships { get; set; } = null!;
     public DbSet<Otp> Otps { get; set; } = null!;
     public DbSet<OrganizationInvitation> OrganizationInvitations = null!;
+    public DbSet<Team> Teams { get; set; } = null!;
+    public DbSet<TeamMembership> TeamMemberships { get; set; } = null!;
+    public DbSet<TeamMembershipEvent> TeamMembershipEvents { get; set; } = null!;
 
 
     public ForgebaseDbContext(DbContextOptions<ForgebaseDbContext> options) : base(options)
@@ -33,13 +36,15 @@ public class ForgebaseDbContext : DbContext
             entity.Property(s => s.Name).HasMaxLength(200);
             entity.Property(s => s.CompletedAtUtc).IsRequired();
         });
-        builder.Entity<MembershipRevokedEvent>(e => {
+        builder.Entity<MembershipRevokedEvent>(e =>
+        {
             e.ToTable("membershipRevokedOutbox");
             e.HasKey(x => x.Id);
             e.Property(x => x.LastError).HasMaxLength(200);
             e.HasIndex(x => new { x.DeliveredAtUtc, x.NextAttemptAtUtc });
         });
-        builder.Entity<MembershipScopedGrant>(e => {
+        builder.Entity<MembershipScopedGrant>(e =>
+        {
             e.ToTable("membershipScopedGrant");
             e.HasKey(x => x.Id);
             e.HasIndex(x => new { x.OrganizationId, x.UserId, x.Scope, x.ResourceId }).IsUnique();
@@ -186,6 +191,48 @@ public class ForgebaseDbContext : DbContext
                 .HasForeignKey(e => e.AcceptedByUserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+
+
+        builder.Entity<Team>(entity =>
+        {
+            entity.ToTable("team");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.NormalizedName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Description).IsRequired(false).HasMaxLength(500);
+            // Names are unique among active teams only; a deleted team frees its name.
+            entity.HasIndex(e => new { e.OrganizationId, e.NormalizedName }).IsUnique()
+                .HasFilter("\"IsDeleted\" = FALSE");
+            entity.HasOne(e => e.Organization)
+                .WithMany(org => org.Teams)
+                .HasForeignKey(e => e.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<TeamMembership>(entity =>
+        {
+            entity.ToTable("teamMembership");
+            entity.HasKey(e => e.Id);
+            // One current row per member; removed rows are kept as history.
+            entity.HasIndex(e => new { e.TeamId, e.MemberId }).IsUnique().HasFilter("\"RemovedAtUtc\" IS NULL");
+            entity.HasIndex(e => new { e.MemberId, e.RemovedAtUtc });
+            entity.HasOne(e => e.Team)
+                .WithMany(team => team.TeamMemberships)
+                .HasForeignKey(e => e.TeamId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Member)
+                .WithMany(user => user.TeamMemberships)
+                .HasForeignKey(e => e.MemberId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<TeamMembershipEvent>(entity =>
+        {
+            entity.ToTable("teamMembershipEvent");
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => new { e.OrganizationId, e.OccurredAtUtc });
+            entity.HasIndex(e => e.TeamId);
+        });
     }
     private static void ConfigureAccessControl(ModelBuilder builder)
     {
@@ -200,10 +247,15 @@ public class ForgebaseDbContext : DbContext
             entity.HasIndex(r => new { r.OrganizationId, r.NormalizedName }).IsUnique();
             entity.HasIndex(r => r.NormalizedName).IsUnique().HasFilter("\"OrganizationId\" IS NULL");
             entity.HasOne(r => r.Organization).WithMany().HasForeignKey(r => r.OrganizationId).OnDelete(DeleteBehavior.Restrict);
-            entity.HasData(new Role {
-                Id = Guid.Parse("91000000-0000-0000-0000-000000000001"), OrganizationId = null,
-                Name = "Viewer", NormalizedName = "VIEWER", Description = "Read-only access to roles and the permission catalog",
-                CreatedAt = new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc) });
+            entity.HasData(new Role
+            {
+                Id = Guid.Parse("91000000-0000-0000-0000-000000000001"),
+                OrganizationId = null,
+                Name = "Viewer",
+                NormalizedName = "VIEWER",
+                Description = "Read-only access to roles and the permission catalog",
+                CreatedAt = new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc)
+            });
         });
         builder.Entity<Permission>(entity =>
         {
@@ -214,17 +266,21 @@ public class ForgebaseDbContext : DbContext
             entity.HasIndex(p => p.Name).IsUnique();
             var created = new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc);
             entity.HasData(
-                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000011"), Name = PermissionNames.MembersRemove, Description = "Remove organization members", CreatedAt = created },
-                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000010"), Name = PermissionNames.MembersReactivate, Description = "Reactivate organization members", CreatedAt = created },
-                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000009"), Name = PermissionNames.MembersDeactivate, Description = "Deactivate organization members", CreatedAt = created },
-                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000008"), Name = PermissionNames.MembersRoleChange, Description = "Change member roles", CreatedAt = created },
-                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000006"), Name = PermissionNames.InvitationsManage, Description = "Send, view, resend and cancel organization invitations", CreatedAt = created },
-                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000007"), Name = PermissionNames.MembersRead, Description = "View organization members for access management", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000001"), Name = PermissionNames.RolesRead, Description = "View organization roles and user role assignments", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000002"), Name = PermissionNames.RolesManage, Description = "Create, edit and delete organization roles", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000003"), Name = PermissionNames.RolesAssign, Description = "Assign and revoke organization user roles", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000004"), Name = PermissionNames.PermissionsRead, Description = "View the permission catalog and user permission assignments", CreatedAt = created },
-                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000005"), Name = PermissionNames.PermissionsAssign, Description = "Assign and revoke direct organization user permissions", CreatedAt = created });
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000005"), Name = PermissionNames.PermissionsAssign, Description = "Assign and revoke direct organization user permissions", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000006"), Name = PermissionNames.InvitationsManage, Description = "Send, view, resend and cancel organization invitations", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000007"), Name = PermissionNames.MembersRead, Description = "View organization members for access management", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000008"), Name = PermissionNames.MembersRoleChange, Description = "Change member roles", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000009"), Name = PermissionNames.MembersDeactivate, Description = "Deactivate organization members", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000010"), Name = PermissionNames.MembersReactivate, Description = "Reactivate organization members", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000011"), Name = PermissionNames.MembersRemove, Description = "Remove organization members", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000012"), Name = PermissionNames.TeamsRead, Description = "View all teams and their rosters", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000013"), Name = PermissionNames.TeamsCreate, Description = "Create teams", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000014"), Name = PermissionNames.TeamsMembersManage, Description = "Add and remove team members and nominate or replace team leads", CreatedAt = created });
+
         });
         builder.Entity<UserRole>(entity =>
         {

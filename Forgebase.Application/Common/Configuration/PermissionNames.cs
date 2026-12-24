@@ -12,4 +12,7 @@ public static class PermissionNames
     public const string RolesAssign = "roles.assign";
     public const string PermissionsRead = "permissions.read";
     public const string PermissionsAssign = "permissions.assign";
+    public const string TeamsRead = "teams.read";
+    public const string TeamsCreate = "teams.create";
+    public const string TeamsMembersManage = "teams.members.manage";
 }

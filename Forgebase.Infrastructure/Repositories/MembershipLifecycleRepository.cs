@@ -46,6 +46,23 @@ public class MembershipLifecycleRepository : Repository<OrganizationMembership>,
         {
             await _db.Set<MembershipScopedGrant>().Where(g => g.OrganizationId == organization && g.UserId == user && g.RevokedAtUtc == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAtUtc, member.UpdatedAt));
+            // Team rosters are a scoped grant table of their own: end current rows (history is kept)
+            // and record events for inherited-access consumers. A team may be left without a lead;
+            // an admin nominates a new one.
+            var teamRows = await _db.TeamMemberships.Include(t => t.Team)
+                .Where(t => t.MemberId == user && t.RemovedAtUtc == null && t.Team.OrganizationId == organization)
+                .ToListAsync();
+            foreach (var row in teamRows)
+            {
+                row.RemovedAtUtc = member.UpdatedAt;
+                row.RemovedById = actor;
+                row.UpdatedAt = member.UpdatedAt;
+                if (row.IsLeader)
+                    _db.TeamMembershipEvents.Add(new TeamMembershipEvent { OrganizationId = organization, TeamId = row.TeamId,
+                        UserId = user, ActorId = actor, Type = TeamMembershipEventType.LeadRevoked });
+                _db.TeamMembershipEvents.Add(new TeamMembershipEvent { OrganizationId = organization, TeamId = row.TeamId,
+                    UserId = user, ActorId = actor, Type = TeamMembershipEventType.MemberRemoved });
+            }
             // Reactivation restores membership only, never prior roles or direct permissions.
             await _db.UserRoles.Where(r => r.OrganizationId == organization && r.UserId == user).ExecuteDeleteAsync();
             await _db.UserPermissions.Where(p => p.OrganizationId == organization && p.UserId == user).ExecuteDeleteAsync();
