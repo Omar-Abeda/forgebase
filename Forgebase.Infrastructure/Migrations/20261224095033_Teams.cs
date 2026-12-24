@@ -89,15 +89,15 @@ namespace Forgebase.Infrastructure.Migrations
                         onDelete: ReferentialAction.Restrict);
                 });
 
-            migrationBuilder.InsertData(
-                table: "permission",
-                columns: new[] { "Id", "CreatedAt", "DeletedAt", "Description", "IsDeleted", "Name", "UpdatedAt" },
-                values: new object[,]
-                {
-                    { new Guid("90000000-0000-0000-0000-000000000012"), new DateTime(2026, 12, 9, 0, 0, 0, 0, DateTimeKind.Utc), null, "View all teams and their rosters", false, "teams.read", new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified) },
-                    { new Guid("90000000-0000-0000-0000-000000000013"), new DateTime(2026, 12, 9, 0, 0, 0, 0, DateTimeKind.Utc), null, "Create teams", false, "teams.create", new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified) },
-                    { new Guid("90000000-0000-0000-0000-000000000014"), new DateTime(2026, 12, 9, 0, 0, 0, 0, DateTimeKind.Utc), null, "Add and remove team members and nominate or replace team leads", false, "teams.members.manage", new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified) }
-                });
+            // Startup seeding may already have created these permissions.
+            migrationBuilder.Sql("""
+                INSERT INTO "permission" ("Id", "CreatedAt", "Description", "IsDeleted", "Name", "UpdatedAt")
+                VALUES
+                ('90000000-0000-0000-0000-000000000012', '2026-12-09T00:00:00Z', 'View all teams and their rosters', false, 'teams.read', '0001-01-01T00:00:00Z'),
+                ('90000000-0000-0000-0000-000000000013', '2026-12-09T00:00:00Z', 'Create teams', false, 'teams.create', '0001-01-01T00:00:00Z'),
+                ('90000000-0000-0000-0000-000000000014', '2026-12-09T00:00:00Z', 'Add and remove team members and nominate or replace team leads', false, 'teams.members.manage', '0001-01-01T00:00:00Z')
+                ON CONFLICT DO NOTHING;
+                """);
 
             migrationBuilder.CreateIndex(
                 name: "IX_team_OrganizationId_NormalizedName",
@@ -141,20 +141,12 @@ namespace Forgebase.Infrastructure.Migrations
             migrationBuilder.DropTable(
                 name: "team");
 
-            migrationBuilder.DeleteData(
-                table: "permission",
-                keyColumn: "Id",
-                keyValue: new Guid("90000000-0000-0000-0000-000000000012"));
-
-            migrationBuilder.DeleteData(
-                table: "permission",
-                keyColumn: "Id",
-                keyValue: new Guid("90000000-0000-0000-0000-000000000013"));
-
-            migrationBuilder.DeleteData(
-                table: "permission",
-                keyColumn: "Id",
-                keyValue: new Guid("90000000-0000-0000-0000-000000000014"));
+            // Grants of these permissions reference them with restricting foreign keys.
+            migrationBuilder.Sql("""
+                DELETE FROM "rolePermission" WHERE "PermissionId" IN (SELECT "Id" FROM "permission" WHERE "Name" IN ('teams.read', 'teams.create', 'teams.members.manage'));
+                DELETE FROM "userPermission" WHERE "PermissionId" IN (SELECT "Id" FROM "permission" WHERE "Name" IN ('teams.read', 'teams.create', 'teams.members.manage'));
+                DELETE FROM "permission" WHERE "Name" IN ('teams.read', 'teams.create', 'teams.members.manage');
+                """);
         }
     }
 }

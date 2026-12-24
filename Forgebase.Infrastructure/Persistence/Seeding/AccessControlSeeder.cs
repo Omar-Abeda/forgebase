@@ -25,6 +25,7 @@ public class AccessControlSeeder
 
         var definitions = new[]
         {
+            (Guid.Parse("90000000-0000-0000-0000-000000000015"), PermissionNames.ProjectsCreate, "Create projects"),
             (Guid.Parse("90000000-0000-0000-0000-000000000012"), PermissionNames.TeamsRead, "View all teams and their rosters"),
             (Guid.Parse("90000000-0000-0000-0000-000000000013"), PermissionNames.TeamsCreate, "Create teams"),
             (Guid.Parse("90000000-0000-0000-0000-000000000014"), PermissionNames.TeamsMembersManage, "Add and remove team members and nominate or replace team leads"),

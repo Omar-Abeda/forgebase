@@ -104,6 +104,13 @@ public class OrganizationInvitationRepository : Repository<OrganizationInvitatio
                 .SetProperty(i => i.RespondedAtUtc, now)
                 .SetProperty(i => i.UpdatedAt, now)) == 1;
 
+    public async Task<bool> TryIssueTokenAsync(Guid id, string tokenHash, DateTime now, CancellationToken cancellationToken = default) =>
+        await _context.Set<OrganizationInvitation>()
+            .Where(i => i.Id == id && !i.IsDeleted && i.Status == InvitationStatusEnum.Pending && i.ExpiresAtUtc > now)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(i => i.TokenHash, tokenHash)
+                .SetProperty(i => i.UpdatedAt, now), cancellationToken) == 1;
+
     public Task<int> ExpirePendingAsync(DateTime now, CancellationToken cancellationToken = default)
     {
         return _context.Set<OrganizationInvitation>()

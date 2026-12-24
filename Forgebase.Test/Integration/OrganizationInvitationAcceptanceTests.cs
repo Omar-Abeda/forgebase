@@ -21,7 +21,7 @@ public class OrganizationInvitationAcceptanceTests
         var body = await result.Content.ReadFromJsonAsync<AcceptOrganizationInvitationResult>();
         Assert.True(body!.Completed);
         Assert.Null(body.TemporaryToken);
-        Assert.Contains(fixture.A.Name, fixture.EmailBody(fixture.Other.Email)!);
+        Assert.Contains(fixture.A.Name, (await fixture.EmailBody(fixture.Other.Email))!);
         await fixture.Db(async db =>
         {
             var membership = await db.OrganizationMemberships.SingleAsync(m =>
@@ -90,7 +90,7 @@ public class OrganizationInvitationAcceptanceTests
             Assert.Empty(await db.Invitations.ToListAsync());
             Assert.Equal(user.Id, (await db.Set<OrganizationInvitation>().SingleAsync()).AcceptedByUserId);
         });
-        Assert.Contains(fixture.A.Name, fixture.EmailBody(NewEmail)!);
+        Assert.Contains(fixture.A.Name, (await fixture.EmailBody(NewEmail))!);
         Assert.Equal(HttpStatusCode.BadRequest, (await Register(fixture, NewEmail, Token)).StatusCode);
     }
 

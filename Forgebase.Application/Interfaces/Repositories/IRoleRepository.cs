@@ -12,4 +12,6 @@ public interface IRoleRepository : IRepository<Role>
     Task AssignAsync(Guid organizationId, Guid userId, IReadOnlyCollection<Guid> roleIds);
     Task<bool> HasRoleAsync(Guid organizationId, Guid userId, string normalizedRole, CancellationToken cancellationToken = default);
     Task<bool> HasPermissionAsync(Guid organizationId, Guid userId, string permission, CancellationToken cancellationToken = default);
+    // The distinct permissions granted by any of the given roles in this organization.
+    Task<IReadOnlyList<Guid>> GetPermissionIdsAsync(Guid organizationId, IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default);
 }

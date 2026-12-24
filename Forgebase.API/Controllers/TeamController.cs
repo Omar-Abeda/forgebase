@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using Forgebase.API.Authorization;
-using Forgebase.Application.Common.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -60,24 +59,8 @@ public class TeamController : ControllerBase
         var userClaim = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
         var sessionClaim = User.FindFirstValue("sid") ?? User.FindFirstValue(ClaimTypes.Sid);
         if (!Guid.TryParse(userClaim, out var userId) || !Guid.TryParse(sessionClaim, out var sessionId)) return Unauthorized();
-        try { return await action(userId, sessionId); }
-        catch (ForbiddenException) { return Forbid(); }
-        catch (NotFoundException exception) { return NotFound(new { exception.Code, exception.Message }); }
-        catch (ConflictException exception) { return Conflict(new { exception.Code, exception.Message }); }
-        catch (BadRequestException exception) { return BadRequest(new { exception.Code, exception.Message }); }
-        catch (Exception exception) when (IsConcurrentChange(exception))
-        {
-            // Roster changes run Serializable so the sole-lead and active-member rules hold under concurrency.
-            // A losing transaction made no changes and can simply be retried.
-            return Conflict(new { Code = "ConcurrentTeamChange", Message = "The team changed while saving. Reload and try again." });
-        }
-    }
-
-    private static bool IsConcurrentChange(Exception? exception)
-    {
-        for (; exception is not null; exception = exception.InnerException)
-            if (exception is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.SerializationFailure or Npgsql.PostgresErrorCodes.DeadlockDetected })
-                return true;
-        return false;
+        // Roster changes run Serializable so the sole-lead and active-member rules hold under concurrency;
+        // a transaction that loses a race becomes a 409 ConcurrentUpdate in ApiExceptionHandler.
+        return await action(userId, sessionId);
     }
 }

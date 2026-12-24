@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using Forgebase.API.Authorization;
-using Forgebase.Application.Common.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -89,9 +88,6 @@ public class RoleController : ControllerBase
         var userClaim = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
         var sessionClaim = User.FindFirstValue("sid") ?? User.FindFirstValue(ClaimTypes.Sid);
         if (!Guid.TryParse(userClaim, out var userId) || !Guid.TryParse(sessionClaim, out var sessionId)) return Unauthorized();
-        try { return await action(userId, sessionId); }
-        catch (ForbiddenException) { return Forbid(); }
-        catch (NotFoundException exception) { return NotFound(new { exception.Code, exception.Message }); }
-        catch (BadRequestException exception) { return BadRequest(new { exception.Code, exception.Message }); }
+        return await action(userId, sessionId);
     }
 }

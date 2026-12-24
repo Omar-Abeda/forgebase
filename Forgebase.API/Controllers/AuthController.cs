@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using Forgebase.Application.Common.Exceptions;
+using Forgebase.API.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Forgebase.API.Controllers;
 
@@ -76,14 +78,7 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        try
-        {
-            return Ok(await _authService.SwitchAccount(userId, sessionId, organizationId));
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        return Ok(await _authService.SwitchAccount(userId, sessionId, organizationId));
     }
 
     [HttpPost("login")]
@@ -92,45 +87,25 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Login([FromBody] LoginDto request)
     {
-        try
-        {
-            return Ok(await _authService.LoginAsync(request));
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        return Ok(await _authService.LoginAsync(request));
     }
 
     [AllowAnonymous]
     [HttpPost("forget-password")]
     public async Task<IActionResult> ForgetPassword([FromBody] ForgetPasswordDto request)
     {
-        try
-        {
-            return Ok(await _authService.ForgetPasswordAsync(request));
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        return Ok(await _authService.ForgetPasswordAsync(request));
     }
 
     [Authorize]
     [HttpPost("reset-password")]
+    [EnableRateLimiting(RateLimitPolicies.PasswordChange)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto request)
     {
         if (!Guid.TryParse(User.FindFirst("sub")?.Value, out var userId))
             return Unauthorized();
-        try
-        {
-            await _authService.ResetPasswordAsync(userId, request);
-            return NoContent();
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        await _authService.ResetPasswordAsync(userId, request);
+        return NoContent();
     }
 
     [Authorize]
@@ -146,15 +121,8 @@ public class AuthController : ControllerBase
             return Unauthorized();
         }
 
-        try
-        {
-            await _authService.LogoutAsync(userId, sessionId);
-            return NoContent();
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        await _authService.LogoutAsync(userId, sessionId);
+        return NoContent();
     }
 
     [Authorize]
@@ -179,15 +147,8 @@ public class AuthController : ControllerBase
         [FromHeader(Name = "X-Invitation-Token")] string? token)
     {
         Response.Headers["Cache-Control"] = "no-store";
-        try
-        {
-            await _authService.RegisterInvitedUserAsync(request, token ?? "");
-            return NoContent();
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        await _authService.RegisterInvitedUserAsync(request, token ?? "");
+        return NoContent();
     }
 
     [HttpPost("register")]
@@ -196,15 +157,8 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Register([FromBody] RegisterUserDto request)
     {
-        try
-        {
-            await _authService.RegisterUserAsync(request);
-            return NoContent();
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        await _authService.RegisterUserAsync(request);
+        return NoContent();
     }
 
     [HttpPost("complete-registration")]
@@ -213,15 +167,8 @@ public class AuthController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> CompleteRegistration([FromBody] RegisterOrganizationDto request)
     {
-        try
-        {
-            await _authService.CompleteRegistrationAsync(request);
-            return NoContent();
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        await _authService.CompleteRegistrationAsync(request);
+        return NoContent();
     }
 
 

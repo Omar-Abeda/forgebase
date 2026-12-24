@@ -15,4 +15,5 @@ public static class PermissionNames
     public const string TeamsRead = "teams.read";
     public const string TeamsCreate = "teams.create";
     public const string TeamsMembersManage = "teams.members.manage";
+    public const string ProjectsCreate = "projects.create";
 }

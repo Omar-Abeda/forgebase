@@ -179,14 +179,13 @@ public class SessionTests
     }
 
     [Fact]
-    public async Task LogoutEndpoint_MapsOwnershipErrorToBadRequest()
+    public async Task LogoutEndpoint_RejectsASessionOwnedBySomeoneElse()
     {
         using var fixture = new Fixture();
         var session = await fixture.AddSession();
         var controller = fixture.Controller(Principal("valid", session.Id.ToString()));
-        var result = Assert.IsType<BadRequestObjectResult>(await controller.Logout());
-        Assert.Equal(AuthenticationErrorCodes.NotSessionOwner,
-            JsonSerializer.SerializeToElement(result.Value).GetProperty("Code").GetString());
+        var error = await Assert.ThrowsAsync<BadRequestException>(() => controller.Logout());
+        Assert.Equal(AuthenticationErrorCodes.NotSessionOwner, error.Code);
         Assert.Null(session.RevokedAtUtc);
     }
 

@@ -23,7 +23,7 @@ public sealed class SmtpEmailSender(IOptions<SmtpOptions> options) : IEmailSende
 
         using var client = new SmtpClient(smtp.Host, smtp.Port)
         {
-            EnableSsl = true,
+            EnableSsl = smtp.EnableSsl,
             UseDefaultCredentials = false,
             Credentials = new NetworkCredential(smtp.Username, smtp.Password)
         };

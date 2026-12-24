@@ -13,7 +13,7 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
     private readonly IInvitationTokenGenerator _invitationTokenGenerator;
     private readonly IOrganizationMembershipRepository _organizationMembershipRepository;
     private readonly IOrganizationInvitationRepository _organizationInvitationRepository;
-    private readonly IEmailSender _emailSender;
+    private readonly IEmailOutbox _emailOutbox;
     private readonly SiteOptions _siteOptions;
     private readonly InvitationOptions _invitationOptions;
     private readonly IOrganizationRepository _organizationRepository;
@@ -22,7 +22,7 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
     IOrganizationMembershipRepository organizationMembershipRepository,
     IOrganizationInvitationRepository organizationInvitationRepository,
     IOrganizationRepository organizationRepository,
-    IEmailSender emailSender,
+    IEmailOutbox emailOutbox,
      SiteOptions siteOptions, InvitationOptions invitationOptions,
     IUserRepository userRepository, IUnitOfWork unitOfWork)
     {
@@ -32,7 +32,7 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
         _organizationMembershipRepository = organizationMembershipRepository;
         _organizationInvitationRepository = organizationInvitationRepository;
         _organizationRepository = organizationRepository;
-        _emailSender = emailSender;
+        _emailOutbox = emailOutbox;
         _siteOptions = siteOptions;
         _invitationOptions = invitationOptions;
     }
@@ -74,28 +74,18 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
                 await JoinOrganizationAsync(invitation, user);
             else if (!await _organizationInvitationRepository.TryDeclineAsync(invitation.Id, user.Email, DateTime.UtcNow))
                 throw new BadRequestException(InvitationsErrorCodes.InvitationNotPending, "Invitation is no longer available");
+
+            // Queued with the decision, so owners hear about exactly the decisions that were saved.
+            var outcome = decision == "accept" ? "accepted" : "declined";
+            foreach (var email in owners)
+                _emailOutbox.Enqueue(email, $"Invitation {outcome} — {organization.Name}",
+                    $"{user.FirstName} {user.LastName} ({user.Email}) has {outcome} the invitation to join {organization.Name}.");
             await _unitOfWork.CommitAsync();
         }
         catch
         {
             await _unitOfWork.RollbackAsync();
             throw;
-        }
-
-        if (decision == "accept") await SendWelcomeAsync(user, invitation);
-        // The decision is committed. Email failure must not cause the client to retry it.
-        foreach (var email in owners)
-        {
-            try
-            {
-                var outcome = decision == "accept" ? "accepted" : "declined";
-                await _emailSender.SendAsync(email, $"Invitation {outcome} — {organization.Name}",
-                    $"{user.FirstName} {user.LastName} ({user.Email}) has {outcome} the invitation to join {organization.Name}.");
-            }
-            catch (Exception)
-            {
-                System.Diagnostics.Trace.TraceWarning("Invitation decision email could not be sent for invitation {0}.", invitation.Id);
-            }
         }
     }
 
@@ -117,10 +107,8 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
         var fixedEmail = StringHelper.TrimRequired(request.Email, true);
         var now = DateTime.UtcNow;
 
-
-
-        var token = _invitationTokenGenerator.Generate();
-        var hash = _invitationTokenGenerator.Hash(token);
+        // The emailed token is issued when the email is sent; this one is never shared.
+        var hash = _invitationTokenGenerator.Hash(_invitationTokenGenerator.Generate());
 
         var invitation = new OrganizationInvitation
         {
@@ -132,9 +120,18 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
             LastSentAtUtc = now,
         };
 
-        invitation = await _organizationInvitationRepository.AddAsync(invitation);
-
-        await SendInvitationEmailAsync(invitation, orgName, token);
+        await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            invitation = await _organizationInvitationRepository.AddAsync(invitation);
+            await _emailOutbox.EnqueueOrganizationInvitationAsync(invitation.Id);
+            await _unitOfWork.CommitAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackAsync();
+            throw;
+        }
     }
 
     public async Task ReinviteAsync(Guid invitationId, Guid userId)
@@ -147,17 +144,26 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
         var now = DateTime.UtcNow;
         EnsurePending(invitation, now);
 
-        var orgName = await _organizationRepository.GetOrgNameByIdAsync(invitation.OrganizationId)
+        _ = await _organizationRepository.GetOrgNameByIdAsync(invitation.OrganizationId)
             ?? throw new BadRequestException(AuthenticationErrorCodes.OrganizationNotFound, "Organization Not Found");
 
-        var token = _invitationTokenGenerator.Generate();
-        invitation.TokenHash = _invitationTokenGenerator.Hash(token);
+        // The previous link stops working now; the new one is issued when the email is sent.
+        invitation.TokenHash = _invitationTokenGenerator.Hash(_invitationTokenGenerator.Generate());
         invitation.ExpiresAtUtc = now.AddDays(_invitationOptions.LifetimeDays);
         invitation.LastSentAtUtc = now;
         invitation.UpdatedAt = now;
-        await _organizationInvitationRepository.UpdateAsync(invitation);
-
-        await SendInvitationEmailAsync(invitation, orgName, token);
+        await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            await _organizationInvitationRepository.UpdateAsync(invitation);
+            await _emailOutbox.EnqueueOrganizationInvitationAsync(invitation.Id);
+            await _unitOfWork.CommitAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackAsync();
+            throw;
+        }
     }
 
     public async Task CancelAsync(Guid invitationId, Guid userId)
@@ -197,33 +203,35 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
             throw new BadRequestException(InvitationsErrorCodes.InvitationNotPending, "Only pending invitations can be managed");
     }
 
-    private async Task SendInvitationEmailAsync(OrganizationInvitation invitation, string orgName, string token)
+    public async Task<EmailContent?> IssueInvitationEmailAsync(Guid invitationId, CancellationToken cancellationToken = default)
     {
-        try
-        {
-            var invitationUrl = new UriBuilder(_siteOptions.Url);
-            var existingQuery = invitationUrl.Query.TrimStart('?');
-            invitationUrl.Query = (existingQuery.Length > 0 ? existingQuery + "&" : "")
-                + $"invitationId={invitation.Id:D}&email={Uri.EscapeDataString(invitation.Email)}&token={Uri.EscapeDataString(token)}";
+        var invitation = await _organizationInvitationRepository.GetByIdAsync(invitationId);
+        if (invitation is null) return null;
+        var orgName = await _organizationRepository.GetOrgNameByIdAsync(invitation.OrganizationId);
+        if (orgName is null) return null;
 
-            await _emailSender.SendAsync(
-                invitation.Email,
-                $"You're invited to join {orgName} on Forgebase",
-                "Hi,\n\n" +
-                $"You've been invited to join {orgName} on Forgebase.\n\n" +
-                "Open this link to accept your invitation. If you don't have an account, " +
-                "you'll be able to register:\n" +
-                $"{invitationUrl.Uri.AbsoluteUri}\n\n" +
-                $"This invitation expires at {invitation.ExpiresAtUtc:yyyy-MM-dd HH:mm:ss} UTC.\n\n" +
-                "The Forgebase team");
-        }
-        catch (Exception)
-        {
-            System.Diagnostics.Trace.TraceWarning("Invitation email could not be sent for user {0}.", invitation.Email);
-            throw new BadRequestException(InvitationsErrorCodes.EmailFailed, "Invitation Failed To Send, Please Resend");
-        }
+        // Saved before the email leaves: a link is only ever sent for a token that works. Retries issue
+        // a new token, so only the most recent email's link is valid.
+        var token = _invitationTokenGenerator.Generate();
+        if (!await _organizationInvitationRepository.TryIssueTokenAsync(invitation.Id,
+                _invitationTokenGenerator.Hash(token), DateTime.UtcNow, cancellationToken))
+            return null; // Accepted, declined, cancelled or expired: no email needed.
 
+        var invitationUrl = new UriBuilder(_siteOptions.Url);
+        var existingQuery = invitationUrl.Query.TrimStart('?');
+        invitationUrl.Query = (existingQuery.Length > 0 ? existingQuery + "&" : "")
+            + $"invitationId={invitation.Id:D}&email={Uri.EscapeDataString(invitation.Email)}&token={Uri.EscapeDataString(token)}";
 
+        return new EmailContent(
+            invitation.Email,
+            $"You're invited to join {orgName} on Forgebase",
+            "Hi,\n\n" +
+            $"You've been invited to join {orgName} on Forgebase.\n\n" +
+            "Open this link to accept your invitation. If you don't have an account, " +
+            "you'll be able to register:\n" +
+            $"{invitationUrl.Uri.AbsoluteUri}\n\n" +
+            $"This invitation expires at {invitation.ExpiresAtUtc:yyyy-MM-dd HH:mm:ss} UTC.\n\n" +
+            "The Forgebase team");
     }
 
     public async Task<AcceptOrganizationInvitationResult> AcceptAsync(AcceptOrganizationInvitationDto request)
@@ -245,7 +253,6 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
             throw;
         }
 
-        await SendWelcomeAsync(user, invitation);
         return new(true, null);
     }
 
@@ -310,21 +317,9 @@ public class OrganizationInvitationService : IOrrganizationInvitationService
             throw new BadRequestException(InvitationsErrorCodes.MembershipUnavailable,
                 "An inactive membership already exists. Contact the organization owner");
         }
-    }
-
-    public async Task SendWelcomeAsync(User user, OrganizationInvitation invitation)
-    {
-        try
-        {
-            var organization = await GetOrganizationAsync(invitation);
-            await _emailSender.SendAsync(user.Email, $"Welcome to {organization.Name} on Forgebase",
-                $"Hi {user.FirstName},\n\nWelcome to {organization.Name}! You can now log in to Forgebase to access your organization.\n\nThe Forgebase team");
-        }
-        catch (Exception)
-        {
-            // Membership has committed; a delivery failure must not invite a retry of acceptance.
-            System.Diagnostics.Trace.TraceWarning("Organization welcome email could not be sent for user {0}.", user.Id);
-        }
+        var organization = await GetOrganizationAsync(invitation);
+        _emailOutbox.Enqueue(user.Email, $"Welcome to {organization.Name} on Forgebase",
+            $"Hi {user.FirstName},\n\nWelcome to {organization.Name}! You can now log in to Forgebase to access your organization.\n\nThe Forgebase team");
     }
 
     private static BadRequestException InvalidToken() =>

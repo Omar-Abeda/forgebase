@@ -1,6 +1,6 @@
 using Forgebase.API.Authorization;
 using System.Security.Claims;
-using Forgebase.Application.Common.Exceptions;
+using Forgebase.API.ErrorHandling;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -25,8 +25,7 @@ public class OrganizationInvitationController : ControllerBase
         Response.Headers["Cache-Control"] = "no-store";
         var claim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         if (!Guid.TryParse(claim, out var userId)) return Unauthorized();
-        try { return Ok(await _invitationService.ListMineAsync(userId, page, pageSize, cancellationToken)); }
-        catch (BadRequestException exception) { return BadRequest(new { exception.Code, exception.Message }); }
+        return Ok(await _invitationService.ListMineAsync(userId, page, pageSize, cancellationToken));
     }
 
     [HttpPost("mine/{invitationId:guid}/respond")]
@@ -35,12 +34,8 @@ public class OrganizationInvitationController : ControllerBase
         Response.Headers["Cache-Control"] = "no-store";
         var claim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         if (!Guid.TryParse(claim, out var userId)) return Unauthorized();
-        try
-        {
-            await _invitationService.RespondAsync(invitationId, userId, request.Decision);
-            return NoContent();
-        }
-        catch (BadRequestException exception) { return BadRequest(new { exception.Code, exception.Message }); }
+        await _invitationService.RespondAsync(invitationId, userId, request.Decision);
+        return NoContent();
     }
 
     [Guard("Admin", PermissionNames.InvitationsManage)]
@@ -51,15 +46,8 @@ public class OrganizationInvitationController : ControllerBase
         Response.Headers["Cache-Control"] = "no-store";
         var claim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         if (!Guid.TryParse(claim, out var userId)) return Unauthorized();
-        if (organizationId == Guid.Empty) return BadRequest(new { message = "Choose a valid organization." });
-        try
-        {
-            return Ok(await _invitationService.ListAsync(organizationId, userId, page, pageSize, cancellationToken));
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        if (organizationId == Guid.Empty) return BadRequest(ApiError.Create(HttpContext, "InvalidOrganization", "Choose a valid organization."));
+        return Ok(await _invitationService.ListAsync(organizationId, userId, page, pageSize, cancellationToken));
     }
 
     [AllowAnonymous]
@@ -68,14 +56,7 @@ public class OrganizationInvitationController : ControllerBase
         [FromBody] AcceptOrganizationInvitationDto request)
     {
         Response.Headers["Cache-Control"] = "no-store";
-        try
-        {
-            return Ok(await _invitationService.AcceptAsync(request));
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        return Ok(await _invitationService.AcceptAsync(request));
     }
 
     [Guard("Admin", PermissionNames.InvitationsManage)]
@@ -93,15 +74,8 @@ public class OrganizationInvitationController : ControllerBase
             return Unauthorized();
         }
 
-        try
-        {
-            await _invitationService.CreateAndSendInvitationAsync(request, userId);
-            return NoContent();
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        await _invitationService.CreateAndSendInvitationAsync(request, userId);
+        return NoContent();
     }
 
     [Guard("Admin", PermissionNames.InvitationsManage)]
@@ -117,15 +91,8 @@ public class OrganizationInvitationController : ControllerBase
         if (!Guid.TryParse(userIdClaim, out var userId))
             return Unauthorized();
 
-        try
-        {
-            await _invitationService.ReinviteAsync(invitationId, userId);
-            return NoContent();
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        await _invitationService.ReinviteAsync(invitationId, userId);
+        return NoContent();
     }
     [Guard("Admin", PermissionNames.InvitationsManage)]
     [HttpPost("{invitationId:guid}/cancel")]
@@ -140,14 +107,7 @@ public class OrganizationInvitationController : ControllerBase
         if (!Guid.TryParse(userIdClaim, out var userId))
             return Unauthorized();
 
-        try
-        {
-            await _invitationService.CancelAsync(invitationId, userId);
-            return NoContent();
-        }
-        catch (BadRequestException exception)
-        {
-            return BadRequest(new { exception.Code, exception.Message });
-        }
+        await _invitationService.CancelAsync(invitationId, userId);
+        return NoContent();
     }
 }

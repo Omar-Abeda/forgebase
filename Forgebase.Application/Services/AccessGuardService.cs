@@ -78,4 +78,58 @@ public class AccessGuardService : IAccessGuardService
         }
         return false;
     }
+
+    public async Task EnsureCanChangePermissionsAsync(Guid organizationId, Guid actorId, Guid targetUserId,
+        IReadOnlyCollection<Guid> permissionIds, CancellationToken cancellationToken = default)
+    {
+        if (await IsAdminAsync(organizationId, actorId, cancellationToken)) return;
+        EnsureNotSelf(actorId, targetUserId);
+        var current = await _permissionRepository.GetUserPermissionsAsync(organizationId, targetUserId);
+        await EnsureHeldAsync(organizationId, actorId, SymmetricDifference(current, permissionIds), cancellationToken);
+    }
+
+    public async Task EnsureCanChangeRolesAsync(Guid organizationId, Guid actorId, Guid targetUserId,
+        IReadOnlyCollection<Guid> roleIds, CancellationToken cancellationToken = default)
+    {
+        if (await IsAdminAsync(organizationId, actorId, cancellationToken)) return;
+        EnsureNotSelf(actorId, targetUserId);
+        var current = await _roleRepository.GetUserRolesAsync(organizationId, targetUserId);
+        var changedRoles = SymmetricDifference(current, roleIds);
+        if (changedRoles.Count == 0) return;
+        var permissions = await _roleRepository.GetPermissionIdsAsync(organizationId, changedRoles, cancellationToken);
+        await EnsureHeldAsync(organizationId, actorId, permissions, cancellationToken);
+    }
+
+    public async Task EnsureCanDelegateAsync(Guid organizationId, Guid actorId, IReadOnlyCollection<Guid> changedPermissionIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (await IsAdminAsync(organizationId, actorId, cancellationToken)) return;
+        await EnsureHeldAsync(organizationId, actorId, changedPermissionIds, cancellationToken);
+    }
+
+    private Task<bool> IsAdminAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
+        _roleRepository.HasRoleAsync(organizationId, userId, "ADMIN", cancellationToken);
+
+    private static void EnsureNotSelf(Guid actorId, Guid targetUserId)
+    {
+        if (actorId == targetUserId)
+            throw new BadRequestException("SelfAccessChangeNotAllowed", "You can't change your own roles or permissions. Ask an admin.");
+    }
+
+    private async Task EnsureHeldAsync(Guid organizationId, Guid actorId, IReadOnlyCollection<Guid> permissionIds,
+        CancellationToken cancellationToken)
+    {
+        if (permissionIds.Count == 0) return;
+        var held = await _permissionRepository.GetEffectivePermissionIdsAsync(organizationId, actorId, cancellationToken);
+        if (permissionIds.Any(id => !held.Contains(id)))
+            throw new BadRequestException("PermissionDelegationNotAllowed",
+                "You can only grant or remove permissions that you hold yourself.");
+    }
+
+    private static IReadOnlyList<Guid> SymmetricDifference(IEnumerable<Guid> before, IEnumerable<Guid> after)
+    {
+        var set = new HashSet<Guid>(before);
+        set.SymmetricExceptWith(after);
+        return set.ToArray();
+    }
 }

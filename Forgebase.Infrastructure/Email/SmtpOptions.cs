@@ -10,4 +10,6 @@ public sealed class SmtpOptions
     public string Password { get; set; } = string.Empty;
     public string FromAddress { get; set; } = string.Empty;
     public string FromName { get; set; } = "Forgebase";
+    // STARTTLS. Turn off only for a local test server such as Mailpit.
+    public bool EnableSsl { get; set; } = true;
 }

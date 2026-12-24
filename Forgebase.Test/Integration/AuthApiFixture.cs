@@ -21,9 +21,18 @@ using Xunit;
 namespace Forgebase.Test.Integration;
 
 // A fresh host and relational database per test keep sessions and single-use OTPs isolated.
+// By default the database is SQLite; pass a PostgreSQL connection string (see PostgresDatabase)
+// to run the same API against the real migrations, isolation levels and constraints.
 internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
 {
     private readonly string database = Path.Combine(Path.GetTempPath(), $"forgebase-auth-{Guid.NewGuid():N}.db");
+    private readonly string? postgres;
+
+    internal AuthApiFixture(string? postgresConnectionString = null)
+    {
+        postgres = postgresConnectionString;
+    }
+
     internal const string Password = "Test-password123!";
     internal User Main { get; } = new("main@example.test", BCrypt.Net.BCrypt.HashPassword(Password), true, "Main", "User");
     internal User Other { get; } = new("other@example.test", BCrypt.Net.BCrypt.HashPassword(Password), true, "Other", "User");
@@ -49,6 +58,11 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
+        // These tests exercise the real OTP login flow, whatever a developer's local appsettings.json says.
+        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Otp:RequireForLogin"] = "true"
+        }));
         builder.ConfigureServices(services =>
         {
             services.AddControllers().AddApplicationPart(typeof(GuardProbeController).Assembly);
@@ -56,12 +70,20 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
             var seedJob = services.Single(d => d.ServiceType == typeof(IHostedService)
                 && d.ImplementationType == typeof(Forgebase.Infrastructure.Persistence.Seeding.AccessControlSeedJob));
             services.Remove(seedJob);
+            // Tests deliver queued emails explicitly (EmailBody) instead of waiting for the job's timer.
+            services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService)
+                && d.ImplementationType == typeof(Forgebase.Infrastructure.BackgroundJobs.EmailOutboxJob)));
             services.RemoveAll<ForgebaseDbContext>();
             services.RemoveAll<DbContextOptions<ForgebaseDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<ForgebaseDbContext>>();
-            services.AddDbContext<ForgebaseDbContext>(o => o.UseSqlite($"Data Source={database}"));
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender>(mailbox);
+            if (postgres is not null)
+            {
+                services.AddDbContext<ForgebaseDbContext>(o => o.UseNpgsql(postgres));
+                return;
+            }
+            services.AddDbContext<ForgebaseDbContext>(o => o.UseSqlite($"Data Source={database}"));
             // SQLite supports Serializable, not PostgreSQL's default ReadCommitted.
             // Delegate everything else to the real unit of work, including commit/rollback.
             services.AddScoped<EfUnitOfWork>();
@@ -74,7 +96,8 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
         Client = CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         await Db(async db =>
         {
-            await db.Database.EnsureCreatedAsync();
+            if (postgres is null) await db.Database.EnsureCreatedAsync();
+            else await db.Database.MigrateAsync();
             db.AddRange(Main, Other, A, B, Suspended, Unrelated);
             if (activeMemberships > 0) db.Add(Membership(Main, A, true));
             if (activeMemberships > 1) db.Add(Membership(Main, B, false));
@@ -94,6 +117,12 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
     {
         await using var scope = Services.CreateAsyncScope();
         await action(scope.ServiceProvider.GetRequiredService<ForgebaseDbContext>());
+    }
+
+    internal async Task<T> Db<T>(Func<ForgebaseDbContext, Task<T>> query)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        return await query(scope.ServiceProvider.GetRequiredService<ForgebaseDbContext>());
     }
 
     internal async Task<HttpResponseMessage> Login(Guid? organizationId, User? user = null)
@@ -125,7 +154,17 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
         return Client.SendAsync(request);
     }
 
-    internal string? EmailBody(string email) => mailbox.Messages.GetValueOrDefault(email);
+    // Sends everything waiting in the email outbox, then returns the latest email to this address.
+    internal async Task<string?> EmailBody(string email)
+    {
+        await DeliverEmails();
+        return mailbox.Messages.GetValueOrDefault(email);
+    }
+
+    internal Task<int> DeliverEmails() =>
+        new Forgebase.Infrastructure.BackgroundJobs.EmailOutboxJob(Services.GetRequiredService<IServiceScopeFactory>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Forgebase.Infrastructure.BackgroundJobs.EmailOutboxJob>.Instance)
+            .DispatchAsync(CancellationToken.None);
 
     internal string Sign(Guid user, Guid session)
     {
@@ -136,6 +175,7 @@ internal sealed class AuthApiFixture : WebApplicationFactory<AuthController>
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
+        if (postgres is not null) return;
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         foreach (var suffix in new[] { "", "-wal", "-shm" }) File.Delete(database + suffix);
     }

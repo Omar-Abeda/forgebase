@@ -20,6 +20,9 @@ public class ForgebaseDbContext : DbContext
     public DbSet<Team> Teams { get; set; } = null!;
     public DbSet<TeamMembership> TeamMemberships { get; set; } = null!;
     public DbSet<TeamMembershipEvent> TeamMembershipEvents { get; set; } = null!;
+    public DbSet<EmailOutboxMessage> EmailOutbox { get; set; } = null!;
+    public DbSet<Project> Projects { get; set; } = null!;
+    public DbSet<Issue> Issues { get; set; } = null!;
 
 
     public ForgebaseDbContext(DbContextOptions<ForgebaseDbContext> options) : base(options)
@@ -42,6 +45,17 @@ public class ForgebaseDbContext : DbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.LastError).HasMaxLength(200);
             e.HasIndex(x => new { x.DeliveredAtUtc, x.NextAttemptAtUtc });
+        });
+        builder.Entity<EmailOutboxMessage>(e =>
+        {
+            e.ToTable("emailOutbox");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(40);
+            e.Property(x => x.Recipient).HasMaxLength(320);
+            e.Property(x => x.Subject).HasMaxLength(300);
+            e.Property(x => x.LastError).HasMaxLength(200);
+            e.HasIndex(x => new { x.DeliveredAtUtc, x.NextAttemptAtUtc });
+            e.HasIndex(x => x.OrganizationInvitationId);
         });
         builder.Entity<MembershipScopedGrant>(e =>
         {
@@ -209,6 +223,33 @@ public class ForgebaseDbContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        builder.Entity<Project>(entity =>
+        {
+            entity.ToTable("project");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.NormalizedName).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Key).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.Description).HasMaxLength(500);
+            // Names and keys are unique among active projects only.
+            entity.HasIndex(e => new { e.OrganizationId, e.NormalizedName }).IsUnique().HasFilter("\"IsDeleted\" = FALSE");
+            entity.HasIndex(e => new { e.OrganizationId, e.Key }).IsUnique().HasFilter("\"IsDeleted\" = FALSE");
+            entity.HasOne(e => e.Organization).WithMany().HasForeignKey(e => e.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<Issue>(entity =>
+        {
+            entity.ToTable("issue");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Description).HasMaxLength(5000);
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(20);
+            entity.HasIndex(e => new { e.ProjectId, e.Number }).IsUnique();
+            entity.HasOne(e => e.Project).WithMany().HasForeignKey(e => e.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Reporter).WithMany().HasForeignKey(e => e.ReporterId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Assignee).WithMany().HasForeignKey(e => e.AssigneeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         builder.Entity<TeamMembership>(entity =>
         {
             entity.ToTable("teamMembership");
@@ -279,7 +320,8 @@ public class ForgebaseDbContext : DbContext
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000011"), Name = PermissionNames.MembersRemove, Description = "Remove organization members", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000012"), Name = PermissionNames.TeamsRead, Description = "View all teams and their rosters", CreatedAt = created },
                 new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000013"), Name = PermissionNames.TeamsCreate, Description = "Create teams", CreatedAt = created },
-                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000014"), Name = PermissionNames.TeamsMembersManage, Description = "Add and remove team members and nominate or replace team leads", CreatedAt = created });
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000014"), Name = PermissionNames.TeamsMembersManage, Description = "Add and remove team members and nominate or replace team leads", CreatedAt = created },
+                new Permission { Id = Guid.Parse("90000000-0000-0000-0000-000000000015"), Name = PermissionNames.ProjectsCreate, Description = "Create projects", CreatedAt = created });
 
         });
         builder.Entity<UserRole>(entity =>

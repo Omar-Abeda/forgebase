@@ -60,6 +60,7 @@ public class RoleService : IRoleService
     {
         var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesManage);
         var (name, permissionIds) = await ValidateAsync(organizationId, request);
+        await _accessGuardService.EnsureCanDelegateAsync(organizationId, userId, permissionIds);
         var role = new Role {
             OrganizationId = organizationId, Name = name, NormalizedName = name.ToUpperInvariant(), Description = request.Description?.Trim(),
             RolePermissions = permissionIds.Select(id => new RolePermission { OrganizationId = organizationId, PermissionId = id }).ToList()
@@ -74,6 +75,9 @@ public class RoleService : IRoleService
         var role = await GetRoleAsync(organizationId, roleId);
         EnsureEditable(role);
         var (name, permissionIds) = await ValidateAsync(organizationId, request, roleId);
+        var previous = RolePermissionIds(role);
+        await _accessGuardService.EnsureCanDelegateAsync(organizationId, userId,
+            previous.Except(permissionIds).Concat(permissionIds.Except(previous)).ToArray());
         role.Name = name;
         role.NormalizedName = name.ToUpperInvariant();
         role.Description = request.Description?.Trim();
@@ -87,6 +91,8 @@ public class RoleService : IRoleService
         var organizationId = await _accessGuardService.RequireAccessAsync(userId, sessionId, "Admin", PermissionNames.RolesManage);
         var role = await GetRoleAsync(organizationId, roleId);
         EnsureEditable(role);
+        // Deleting a role revokes its permissions from every holder.
+        await _accessGuardService.EnsureCanDelegateAsync(organizationId, userId, RolePermissionIds(role));
         role.IsDeleted = true;
         role.DeletedAt = role.UpdatedAt = DateTime.UtcNow;
         await _roleRepository.UpdateAsync(role);
@@ -111,6 +117,7 @@ public class RoleService : IRoleService
             var role = await GetRoleAsync(organizationId, id);
             if (role.NormalizedName == "ADMIN") throw new BadRequestException("ReservedRole", "Use the admin promotion endpoint to assign the Admin role.");
         }
+        await _accessGuardService.EnsureCanChangeRolesAsync(organizationId, userId, targetUserId, ids);
         await _roleRepository.AssignAsync(organizationId, targetUserId, ids);
     }
 
@@ -160,6 +167,9 @@ public class RoleService : IRoleService
         if (member is null || member.IsDeleted || member.Status != OrganizationMembershipStatusEnum.Active)
             throw new BadRequestException("MemberNotFound", "The target user must be an active member of this organization.");
     }
+
+    private static Guid[] RolePermissionIds(Role role) =>
+        role.RolePermissions.Where(p => p.OrganizationId == role.OrganizationId).Select(p => p.PermissionId).ToArray();
 
     private static RoleDto Map(Role role) => new(role.Id, role.OrganizationId, role.Name, role.Description,
         role.RolePermissions.Where(p => p.OrganizationId == role.OrganizationId).Select(p => p.PermissionId).ToArray());

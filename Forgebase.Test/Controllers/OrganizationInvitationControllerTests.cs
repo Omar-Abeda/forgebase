@@ -24,16 +24,16 @@ public class OrganizationInvitationControllerTests
     }
 
     [Fact]
-    public async Task Accept_ReturnsOrganizationInvitationServiceError()
+    // Service errors reach ApiExceptionHandler, which turns them into { code, message, traceId }.
+    public async Task Accept_LeavesServiceErrorsToTheGlobalHandler()
     {
         var service = new InvitationServiceStub
         {
             Error = new BadRequestException(InvitationsErrorCodes.InvalidToken, "Invalid invitation token or email")
         };
-        var result = Assert.IsType<BadRequestObjectResult>(await Controller(service).Accept(
+        var error = await Assert.ThrowsAsync<BadRequestException>(() => Controller(service).Accept(
             new AcceptOrganizationInvitationDto { Email = "invitee@example.com", Token = "invalid" }));
-        var body = System.Text.Json.JsonSerializer.SerializeToElement(result.Value);
-        Assert.Equal(service.Error.Code, body.GetProperty("Code").GetString());
+        Assert.Equal(service.Error.Code, error.Code);
     }
 
     [Theory]
@@ -78,7 +78,7 @@ public class OrganizationInvitationControllerTests
     }
 
     [Fact]
-    public async Task CreateInvite_ReturnsServiceError()
+    public async Task CreateInvite_LeavesServiceErrorsToTheGlobalHandler()
     {
         var service = new InvitationServiceStub
         {
@@ -86,10 +86,8 @@ public class OrganizationInvitationControllerTests
         };
         var controller = Controller(service, new Claim("sub", Guid.NewGuid().ToString()));
 
-        var result = Assert.IsType<BadRequestObjectResult>(await controller.CreateInvite(Request()));
-        var body = System.Text.Json.JsonSerializer.SerializeToElement(result.Value);
-        Assert.Equal(service.Error.Code, body.GetProperty("Code").GetString());
-        Assert.Equal(service.Error.Message, body.GetProperty("Message").GetString());
+        var error = await Assert.ThrowsAsync<BadRequestException>(() => controller.CreateInvite(Request()));
+        Assert.Same(service.Error, error);
     }
 
     [Theory]
@@ -169,7 +167,7 @@ public class OrganizationInvitationControllerTests
         }
         public Task<OrganizationInvitation> ValidateInvitationAsync(string email, string token) => throw new NotSupportedException();
         public Task JoinOrganizationAsync(OrganizationInvitation invitation, User user) => throw new NotSupportedException();
-        public Task SendWelcomeAsync(User user, OrganizationInvitation invitation) => throw new NotSupportedException();
+        public Task<Forgebase.Application.Common.Interfaces.EmailContent?> IssueInvitationEmailAsync(Guid invitationId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<PageResult<OrganizationInvitationListItem>> ListAsync(Guid organizationId, Guid userId,
             int page, int pageSize, CancellationToken cancellationToken = default)
         {

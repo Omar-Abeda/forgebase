@@ -11,7 +11,7 @@ On a fresh checkout, omit `--no-restore` or run `dotnet restore` first. TRX repo
 
 ## Setup
 
-The existing xUnit project is already in the solution. Its private fixtures use EF InMemory, which cannot run the production session validator's `ExecuteUpdateAsync`. The integration fixture uses a fresh temporary SQLite database per test, the production EF model, repositories and unit of work, and `WebApplicationFactory` with the actual API entry point. SQLite isolation is adapted from ReadCommitted to Serializable; commits and rollbacks still use `EfUnitOfWork`. These tests do not validate PostgreSQL migrations or PostgreSQL-specific concurrency behavior.
+The existing xUnit project is already in the solution. Its private fixtures use EF InMemory, which cannot run the production session validator's `ExecuteUpdateAsync`. The integration fixture uses a fresh temporary SQLite database per test, the production EF model, repositories and unit of work, and `WebApplicationFactory` with the actual API entry point. SQLite isolation is adapted from ReadCommitted to Serializable; commits and rollbacks still use `EfUnitOfWork`. These tests do not validate PostgreSQL migrations or PostgreSQL-specific concurrency. The tests in `Forgebase.Test/Postgres` do; see the main README.
 
 An email double captures the real generated OTP. Login requests first request an OTP and then submit it with credentials and optional organization selection. JWT signature, lifetime, session validation and OTP consumption remain enabled. Only the session ownership attack tests create tokens directly, using the real token service with the main user's ID and the second user's persisted session ID.
 
