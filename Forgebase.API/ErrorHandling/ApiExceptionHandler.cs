@@ -28,6 +28,7 @@ public class ApiExceptionHandler : IExceptionHandler
             BadRequestException e => (StatusCodes.Status400BadRequest, e.Code, e.Message),
             NotFoundException e => (StatusCodes.Status404NotFound, e.Code, e.Message),
             ConflictException e => (StatusCodes.Status409Conflict, e.Code, e.Message),
+            TooManyRequestsException e => (StatusCodes.Status429TooManyRequests, e.Code, e.Message),
             ForbiddenException => (StatusCodes.Status403Forbidden, "Forbidden", "You don't have access to this in your current organization."),
             BadHttpRequestException e => (e.StatusCode, "BadRequest", "The request could not be read."),
             _ when IsConcurrentUpdate(exception) => (StatusCodes.Status409Conflict, "ConcurrentUpdate",
@@ -42,6 +43,8 @@ public class ApiExceptionHandler : IExceptionHandler
             _logger.LogError(exception, "Unhandled exception in {Endpoint}", httpContext.GetEndpoint()?.DisplayName ?? "(no endpoint)");
 
         httpContext.Response.StatusCode = status;
+        if (exception is TooManyRequestsException limited)
+            httpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(limited.RetryAfter.TotalSeconds)).ToString();
         httpContext.Response.Headers.CacheControl = "no-store";
         await httpContext.Response.WriteAsJsonAsync(ApiError.Create(httpContext, code, message), cancellationToken);
         return true;

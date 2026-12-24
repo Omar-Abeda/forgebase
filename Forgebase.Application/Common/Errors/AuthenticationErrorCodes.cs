@@ -18,5 +18,6 @@ public class AuthenticationErrorCodes //1000 to 1099
     public const string OrganizationNotFound = "1015";
     public const string MembershipNotFound = "1016";
     public const string CurrentPasswordIncorrect = "1017";
+    public const string TooManyLoginAttempts = "1018";
     
 }

@@ -5,6 +5,7 @@ using Forgebase.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Forgebase.Infrastructure;
 
@@ -49,6 +50,8 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, EfUnitOfWork>();
 
         services.AddScoped<IAuthService, AuthService>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ILoginThrottle, LoginThrottle>();
 
         services.AddScoped<IRoleRepository, RoleRepository>();
         services.AddScoped<IPermissionRepository, PermissionRepository>();

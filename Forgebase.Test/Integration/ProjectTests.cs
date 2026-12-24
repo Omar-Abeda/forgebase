@@ -115,6 +115,40 @@ public class ProjectTests
         Assert.Equal("ProjectNotFound", await Code(await f.Get($"/api/organizations/{f.A.Id}/projects/{projectId}/issues", memberToken)));
     }
 
+    [Fact]
+    public async Task IssueStatus_MovesBetweenOpenInProgressAndDone_ForPeopleWithAccess()
+    {
+        await using var f = new AuthApiFixture();
+        await f.Initialize();
+        var member = await AddMember(f, "member");
+        var outsider = await AddMember(f, "outsider");
+        var admin = await f.Authenticate(f.A.Id);
+        var projectId = (await (await CreateProject(f, admin, "Platform", "PLAT", member.Id)).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetGuid();
+        var memberToken = await f.Authenticate(f.A.Id, member);
+        var issueId = (await (await CreateIssue(f, memberToken, projectId, "Set up CI")).Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id").GetGuid();
+        var path = $"/api/organizations/{f.A.Id}/projects/{projectId}/issues/{issueId}/status";
+
+        var moved = await Send(f, memberToken, HttpMethod.Put, path, new { status = "InProgress" });
+        Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        Assert.Equal("InProgress", (await moved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await Send(f, admin, HttpMethod.Put, path, new { status = "Done" })).StatusCode);
+        var issues = await (await f.Get($"/api/organizations/{f.A.Id}/projects/{projectId}/issues", memberToken)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Done", issues.GetProperty("data")[0].GetProperty("status").GetString());
+
+        Assert.Equal("ValidationFailed", await Code(await Send(f, memberToken, HttpMethod.Put, path, new { status = "Closed" })));
+        Assert.Equal("ValidationFailed", await Code(await Send(f, memberToken, HttpMethod.Put, path, new { })));
+        Assert.Equal("InvalidIssueStatus", await Code(await Send(f, memberToken, HttpMethod.Put, path, new { status = 7 })));
+        Assert.Equal("IssueNotFound", await Code(await Send(f, memberToken, HttpMethod.Put,
+            $"/api/organizations/{f.A.Id}/projects/{projectId}/issues/{Guid.NewGuid()}/status", new { status = "Open" })));
+        // People without access to the project can't move its issues or learn that it exists.
+        var outsiderToken = await f.Authenticate(f.A.Id, outsider);
+        Assert.Equal("ProjectNotFound", await Code(await Send(f, outsiderToken, HttpMethod.Put, path, new { status = "Open" })));
+        issues = await (await f.Get($"/api/organizations/{f.A.Id}/projects/{projectId}/issues", admin)).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Done", issues.GetProperty("data")[0].GetProperty("status").GetString());
+    }
+
     internal static async Task<User> AddMember(AuthApiFixture f, string name,
         OrganizationMembershipStatusEnum status = OrganizationMembershipStatusEnum.Active)
     {

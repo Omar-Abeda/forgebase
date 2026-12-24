@@ -126,6 +126,31 @@ public class ProjectService : IProjectService
         return ToDto(await _issues.GetWithPeopleAsync(issue.Id), project);
     }
 
+    public async Task<IssueDto> ChangeIssueStatusAsync(Guid actor, Guid session, Guid organization, Guid projectId, Guid issueId,
+        IssueStatus status)
+    {
+        await RequireOrganizationAsync(actor, session, organization);
+        if (!Enum.IsDefined(status))
+            throw new BadRequestException(ProjectErrorCodes.InvalidStatus, "Status must be Open, InProgress or Done.");
+        var project = await RequireProjectAsync(organization, projectId, actor);
+
+        var issue = await InTransactionAsync(async () =>
+        {
+            // Re-checked with the write, as for new issues, so a concurrent deactivation wins.
+            await RequireProjectAsync(organization, projectId, actor);
+            var issue = await _issues.GetInProjectAsync(project.Id, issueId)
+                ?? throw new NotFoundException(ProjectErrorCodes.IssueNotFound, "Issue not found.");
+            if (issue.Status != status)
+            {
+                issue.Status = status;
+                issue.UpdatedAt = DateTime.UtcNow;
+                await _issues.UpdateAsync(issue);
+            }
+            return issue;
+        });
+        return ToDto(await _issues.GetWithPeopleAsync(issue.Id), project);
+    }
+
     public async Task<PageResult<IssueDto>> ListIssuesAsync(Guid actor, Guid session, Guid organization, Guid projectId, int page, int pageSize)
     {
         await RequireOrganizationAsync(actor, session, organization);

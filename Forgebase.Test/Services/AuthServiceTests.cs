@@ -507,7 +507,7 @@ public class AuthServiceTests
             new UserService(new UserRepository(Db), this, new InvitationRepository(Db), this, new SiteOptions()),
             new OrganizationInvitationService(new InvitationTokenGenerator(), new OrganizationMembershipRepository(Db),
                 new OrganizationInvitationRepository(Db), new OrganizationRepository(Db), this, new SiteOptions(),
-                new InvitationOptions(), new UserRepository(Db), this), new RoleRepository(Db));
+                new InvitationOptions(), new UserRepository(Db), this), new RoleRepository(Db), new LoginThrottle(TimeProvider.System));
         public async Task<User> AddUser(bool verified = true)
         {
             var user = new User("test@example.com", BCrypt.Net.BCrypt.HashPassword(Password), verified, "Test", "User");

@@ -25,4 +25,5 @@ public interface IIssueRepository : IRepository<Issue>
 {
     Task<PageResult<Issue>> ListAsync(Guid projectId, int page, int pageSize);
     Task<Issue> GetWithPeopleAsync(Guid issueId);
+    Task<Issue?> GetInProjectAsync(Guid projectId, Guid issueId);
 }
